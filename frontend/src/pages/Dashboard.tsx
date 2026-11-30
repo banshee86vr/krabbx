@@ -15,7 +15,9 @@ import {
 } from 'lucide-react';
 import {
   ComposedChart,
+  BarChart,
   Bar,
+  LabelList,
   Line,
   XAxis,
   YAxis,
@@ -27,7 +29,7 @@ import {
   Pie,
   Cell,
 } from 'recharts';
-import { dashboardApi } from '../services/api';
+import { dashboardApi, dependencyApi } from '../services/api';
 import { cn, formatRelativeTime, getDependencyTypeLabel } from '../lib/utils';
 import { Link } from 'react-router-dom';
 import { useScan } from '../context/ScanContext';
@@ -37,6 +39,7 @@ const chartColors = {
   barFill: '#22d3ee',
   lineStroke: '#34d399',
   lineDot: '#10b981',
+  outdatedStroke: '#f59e0b',
   gridStroke: '#27272a',
   axisStroke: '#71717a',
   tooltipBg: '#18181b',
@@ -45,6 +48,14 @@ const chartColors = {
   pieAdopted: '#22d3ee',
   pieNotAdopted: '#3f3f46',
 };
+
+const updateTypeColors: Record<string, string> = {
+  major: '#ef4444',
+  minor: '#f59e0b',
+  patch: '#22d3ee',
+};
+
+const updateTypeOrder = ['major', 'minor', 'patch'];
 
 export function Dashboard() {
   const queryClient = useQueryClient();
@@ -71,6 +82,15 @@ export function Dashboard() {
   const { data: topOutdated } = useQuery({
     queryKey: ['dashboard', 'top-outdated'],
     queryFn: () => dashboardApi.getTopOutdated(10),
+    refetchInterval: 60000,
+    staleTime: 30000,
+    refetchOnWindowFocus: false,
+    retry: 2,
+  });
+
+  const { data: dependencyStats } = useQuery({
+    queryKey: ['dashboard', 'dependency-stats'],
+    queryFn: dependencyApi.getStats,
     refetchInterval: 60000,
     staleTime: 30000,
     refetchOnWindowFocus: false,
@@ -139,6 +159,14 @@ export function Dashboard() {
     { name: 'Adopted', value: summary.repositories.adopted },
     { name: 'Not Adopted', value: summary.repositories.notAdopted },
   ] : [];
+
+  const rank = (type: string) => {
+    const index = updateTypeOrder.indexOf(type);
+    return index === -1 ? updateTypeOrder.length : index;
+  };
+  const updateTypeData = (dependencyStats?.byUpdateType ?? [])
+    .map(({ type, count }) => ({ type: type ?? 'unknown', count }))
+    .sort((a, b) => rank(a.type) - rank(b.type));
 
   return (
     <div className="space-y-6">
@@ -252,6 +280,15 @@ export function Dashboard() {
                     dot={{ fill: chartColors.lineDot, r: 4 }}
                     activeDot={{ r: 6 }}
                   />
+                  <Line
+                    type="monotone"
+                    dataKey="outdatedDependencies"
+                    name="Outdated Dependencies"
+                    stroke={chartColors.outdatedStroke}
+                    strokeWidth={2}
+                    dot={{ fill: chartColors.outdatedStroke, r: 4 }}
+                    activeDot={{ r: 6 }}
+                  />
                 </ComposedChart>
               </ResponsiveContainer>
             ) : (
@@ -321,6 +358,51 @@ export function Dashboard() {
               </div>
             )}
           </div>
+        </div>
+      </div>
+
+      <div className="card p-6">
+        <div className="flex items-center gap-2 mb-4">
+          <h2 className="text-lg font-semibold text-neutral-700">Outdated by Update Type</h2>
+          {scan.isScanning && (
+            <Loader2 className="w-4 h-4 text-action-200 animate-spin" />
+          )}
+        </div>
+        <div className="h-48 relative">
+          {updateTypeData.length > 0 ? (
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={updateTypeData} layout="vertical" margin={{ right: 40 }}>
+                <XAxis type="number" hide />
+                <YAxis
+                  type="category"
+                  dataKey="type"
+                  stroke={chartColors.axisStroke}
+                  fontSize={12}
+                  width={70}
+                />
+                <Tooltip
+                  cursor={{ fill: chartColors.gridStroke }}
+                  contentStyle={{
+                    backgroundColor: chartColors.tooltipBg,
+                    border: `1px solid ${chartColors.tooltipBorder}`,
+                    borderRadius: '6px',
+                    color: chartColors.tooltipText,
+                  }}
+                  itemStyle={{ color: chartColors.tooltipText }}
+                />
+                <Bar dataKey="count" name="Dependencies" radius={[0, 4, 4, 0]} maxBarSize={24}>
+                  {updateTypeData.map(({ type }) => (
+                    <Cell key={type} fill={updateTypeColors[type] ?? chartColors.axisStroke} />
+                  ))}
+                  <LabelList dataKey="count" position="right" fill={chartColors.tooltipText} fontSize={12} />
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
+          ) : (
+            <div className="absolute inset-0 flex items-center justify-center">
+              <p className="text-neutral-500">No outdated dependencies</p>
+            </div>
+          )}
         </div>
       </div>
 
