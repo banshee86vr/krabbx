@@ -58,7 +58,7 @@ export function RepositoryHealthPanel({ gamification, rankHidden }: RepositoryHe
             <div>
               <h2 className="text-lg font-semibold text-neutral-700">Dependency health score</h2>
               <p className="text-sm text-neutral-500">
-                Version {g.scoreVersion} — same model as the dashboard leaderboard
+                Version {g.scoreVersion} — same model as the health leaderboard
               </p>
             </div>
           </div>

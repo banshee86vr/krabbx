@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   GitBranch,
@@ -30,9 +30,8 @@ import {
 import { dashboardApi } from '../services/api';
 import { cn, formatRelativeTime, getDependencyTypeLabel } from '../lib/utils';
 import { Link } from 'react-router-dom';
-import { useSocket } from '../context/SocketContext';
 import { useScan } from '../context/ScanContext';
-import { GamificationSection } from '../components/gamification/GamificationSection';
+import { useDashboardRefresh } from '../hooks/useDashboardRefresh';
 
 const chartColors = {
   barFill: '#22d3ee',
@@ -49,9 +48,8 @@ const chartColors = {
 
 export function Dashboard() {
   const queryClient = useQueryClient();
-  const { socket } = useSocket();
   const { scan } = useScan();
-  const wasScanningRef = useRef(scan.isScanning);
+  useDashboardRefresh();
 
   const { data: summary, isLoading, error: summaryError } = useQuery({
     queryKey: ['dashboard', 'summary'],
@@ -79,19 +77,6 @@ export function Dashboard() {
     retry: 2,
   });
 
-  const {
-    data: gamification,
-    isLoading: gamificationLoading,
-    error: gamificationError,
-  } = useQuery({
-    queryKey: ['dashboard', 'gamification'],
-    queryFn: dashboardApi.getGamification,
-    refetchInterval: 60000,
-    staleTime: 30000,
-    refetchOnWindowFocus: false,
-    retry: 1,
-  });
-
   useEffect(() => {
     if (trends?.dependencyTrends && trends.dependencyTrends.length > 0) {
       console.log('Trends data loaded:', {
@@ -101,55 +86,6 @@ export function Dashboard() {
       });
     }
   }, [trends?.dependencyTrends]);
-
-  useEffect(() => {
-    if (!socket) return;
-
-    const handleUpdate = () => {
-      queryClient.invalidateQueries({ 
-        queryKey: ['dashboard'],
-        refetchType: 'active',
-      });
-    };
-
-    const handleScanComplete = () => {
-      console.log('Scan completed, refreshing dashboard data');
-      queryClient.invalidateQueries({ 
-        queryKey: ['dashboard'],
-        refetchType: 'active',
-      });
-    };
-
-    socket.on('repository:updated', handleUpdate);
-    socket.on('repo:scanned', handleUpdate);
-    socket.on('scan:complete', handleScanComplete);
-
-    return () => {
-      socket.off('repository:updated', handleUpdate);
-      socket.off('repo:scanned', handleUpdate);
-      socket.off('scan:complete', handleScanComplete);
-    };
-  }, [socket, queryClient]);
-
-  useEffect(() => {
-    const wasScanning = wasScanningRef.current;
-    wasScanningRef.current = scan.isScanning;
-
-    if (!wasScanning || scan.isScanning) {
-      return;
-    }
-
-    const refreshTimeout = window.setTimeout(() => {
-      void queryClient.refetchQueries({
-        queryKey: ['dashboard'],
-        type: 'active',
-      });
-    }, 750);
-
-    return () => {
-      window.clearTimeout(refreshTimeout);
-    };
-  }, [scan.isScanning, queryClient]);
 
   if (isLoading) {
     return <DashboardSkeleton />;
@@ -237,12 +173,6 @@ export function Dashboard() {
           isScanning={scan.isScanning}
         />
       </div>
-
-      <GamificationSection
-        summary={gamification}
-        isLoading={gamificationLoading}
-        error={gamificationError instanceof Error ? gamificationError : null}
-      />
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 card p-6">

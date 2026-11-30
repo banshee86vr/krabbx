@@ -5,12 +5,13 @@ import { useAuth } from '../../context/AuthContext';
 import { cn } from '../../lib/utils';
 import { useOrganizationScan } from '../../hooks/useOrganizationScan';
 import { NavLink, useNavigate } from 'react-router-dom';
-import { Bot, LayoutDashboard, GitBranch, Package, Settings } from 'lucide-react';
+import { Bot, LayoutDashboard, GitBranch, Package, Settings, Trophy } from 'lucide-react';
 
 const mobileNavigation = [
   { name: 'Dashboard', href: '/', icon: LayoutDashboard },
   { name: 'Repositories', href: '/repositories', icon: GitBranch },
   { name: 'Dependencies', href: '/dependencies', icon: Package },
+  { name: 'Health', href: '/health', icon: Trophy },
   { name: 'Settings', href: '/settings', icon: Settings },
 ];
 
