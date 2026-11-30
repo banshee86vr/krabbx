@@ -5,6 +5,7 @@ import { Dashboard } from './pages/Dashboard';
 import { Repositories } from './pages/Repositories';
 import { RepositoryDetail } from './pages/RepositoryDetail';
 import { Dependencies } from './pages/Dependencies';
+import { Leaderboard } from './pages/Leaderboard';
 import { Settings } from './pages/Settings';
 import { Login } from './pages/Login';
 import { Unauthorized } from './pages/Unauthorized';
@@ -35,6 +36,7 @@ function App() {
                           <Route path="/repositories" element={<Repositories />} />
                           <Route path="/repositories/:id" element={<RepositoryDetail />} />
                           <Route path="/dependencies" element={<Dependencies />} />
+                          <Route path="/leaderboard" element={<Leaderboard />} />
                           <Route path="/settings" element={<Settings />} />
                         </Routes>
                       </Layout>
