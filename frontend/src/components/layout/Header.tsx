@@ -11,7 +11,7 @@ const mobileNavigation = [
   { name: 'Dashboard', href: '/', icon: LayoutDashboard },
   { name: 'Repositories', href: '/repositories', icon: GitBranch },
   { name: 'Dependencies', href: '/dependencies', icon: Package },
-  { name: 'Health', href: '/health', icon: Trophy },
+  { name: 'Leaderboard', href: '/leaderboard', icon: Trophy },
   { name: 'Settings', href: '/settings', icon: Settings },
 ];
 

@@ -3,7 +3,7 @@ import { dashboardApi } from '../services/api';
 import { useDashboardRefresh } from '../hooks/useDashboardRefresh';
 import { GamificationSection } from '../components/gamification/GamificationSection';
 
-export function Health() {
+export function Leaderboard() {
   useDashboardRefresh();
 
   const { data, isLoading, error } = useQuery({
@@ -18,7 +18,7 @@ export function Health() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-bold text-neutral-700">Health</h1>
+        <h1 className="text-2xl font-bold text-neutral-700">Leaderboard</h1>
         <p className="text-neutral-500 mt-1">Repository health leaderboard and badges</p>
       </div>
 
