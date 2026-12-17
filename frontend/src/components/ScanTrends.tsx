@@ -5,6 +5,7 @@ import { dashboardApi } from '../services/api';
 const series = [
   { field: 'totalDependencies', title: 'Tracked dependencies', color: 'var(--color-action-200)' },
   { field: 'openPRs', title: 'Open pull requests', color: 'var(--color-success-200)' },
+  { field: 'outdatedDependencies', title: 'Outdated dependencies', color: 'var(--color-warning-200)' },
 ] as const;
 const date = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' });
 const compact = new Intl.NumberFormat('en-US', { notation: 'compact' });
@@ -29,7 +30,7 @@ export function ScanTrends() {
         <h2>Scan trends</h2>
         <span className="text-xs text-neutral-400">Last 30 days</span>
       </div>
-      <div className="grid gap-5 md:grid-cols-2">
+      <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
         {series.map(({ field, title, color }) => (
           <figure key={field} className="card p-4 sm:p-5">
             <figcaption className="mb-4 flex items-center justify-between gap-2 text-sm font-semibold">
@@ -60,11 +61,11 @@ export function ScanTrends() {
         <summary className="w-fit py-2 text-action-200">Scan values</summary>
         <div className="max-h-60 overflow-auto">
           <table className="w-full text-right text-xs">
-            <thead><tr><th className="text-left">Scan time</th><th>Dependencies</th><th>Open PRs</th></tr></thead>
+            <thead><tr><th className="text-left">Scan time</th><th>Dependencies</th><th>Outdated</th><th>Open PRs</th></tr></thead>
             <tbody>{points.map(point => (
               <tr key={point.timestamp} className="border-t border-neutral-200">
                 <th className="py-2 text-left font-normal">{new Date(point.timestamp).toLocaleString('en-US')}</th>
-                <td>{point.totalDependencies}</td><td>{point.openPRs}</td>
+                <td>{point.totalDependencies}</td><td>{point.outdatedDependencies}</td><td>{point.openPRs}</td>
               </tr>
             ))}</tbody>
           </table>

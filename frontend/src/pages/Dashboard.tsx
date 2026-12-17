@@ -1,16 +1,16 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import {
   ArrowUpRight, ArrowRight, CheckCircle2, ChevronDown, Clock, ExternalLink, GitBranch,
   GitPullRequest, Package, RefreshCw, ShieldCheck,
 } from 'lucide-react';
-import { useSocket } from '../context/SocketContext';
 import { useScan } from '../context/ScanContext';
+import { OutdatedByUpdateType } from '../components/OutdatedByUpdateType';
+import { ScanTrends } from '../components/ScanTrends';
+import { useDashboardRefresh } from '../hooks/useDashboardRefresh';
 import { dashboardApi } from '../services/api';
 import { formatRelativeTime, getDependencyTypeLabel, getUpdateTypeColor } from '../lib/utils';
-import { GamificationSection } from '../components/gamification/GamificationSection';
-import { ScanTrends } from '../components/ScanTrends';
 import type { DashboardSummary } from '../types';
 
 const repositoriesUrl = '/repositories?hasOutdated=true';
@@ -94,24 +94,11 @@ function PanelTitle({ title, to }: { title: string; to: string }) {
 export function Dashboard() {
   const [allRepos, setAllRepos] = useState(false);
   const [allPackages, setAllPackages] = useState(false);
-  const { socket } = useSocket();
   const { scan, organizationScan } = useScan();
-  const client = useQueryClient();
+  useDashboardRefresh();
   const options = { staleTime: 30_000, refetchInterval: 60_000, refetchOnWindowFocus: false, retry: 2 };
   const summary = useQuery({ ...options, queryKey: ['dashboard', 'summary'], queryFn: dashboardApi.getSummary });
   const packages = useQuery({ ...options, queryKey: ['dashboard', 'top-outdated'], queryFn: () => dashboardApi.getTopOutdated(10) });
-  const health = useQuery({ ...options, queryKey: ['dashboard', 'gamification'], queryFn: dashboardApi.getGamification, retry: 1 });
-
-  useEffect(() => {
-    if (!socket) return;
-    const update = () => void client.invalidateQueries({ queryKey: ['dashboard'] }, { cancelRefetch: false });
-    socket.on('repository:updated', update);
-    socket.on('repo:scanned', update);
-    return () => {
-      socket.off('repository:updated', update);
-      socket.off('repo:scanned', update);
-    };
-  }, [socket, client]);
 
   const data = summary.data;
   if (summary.isLoading) return (
@@ -199,6 +186,7 @@ export function Dashboard() {
             : !packages.data?.length && <p className="p-5 text-neutral-500">{packages.isLoading ? 'Loading packages...' : 'All dependencies are up to date.'}</p>}
         </section>
       </div>
+      <OutdatedByUpdateType />
       <ScanTrends />
       <section className="card p-4 sm:p-5">
         <h2>Recent activity</h2>
@@ -214,7 +202,6 @@ export function Dashboard() {
         </ul>
         {!data.recentScans.length && <p className="text-sm text-neutral-500">No recent scans.</p>}
       </section>
-      <GamificationSection summary={health.data} isLoading={health.isLoading} error={health.error} />
     </div>
   );
 }

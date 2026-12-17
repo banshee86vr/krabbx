@@ -6,6 +6,7 @@ import { Repositories } from './pages/Repositories';
 import { RepositoryDetail } from './pages/RepositoryDetail';
 import { Dependencies } from './pages/Dependencies';
 import { Settings } from './pages/Settings';
+import { Leaderboard } from './pages/Leaderboard';
 import { Login } from './pages/Login';
 import { Unauthorized } from './pages/Unauthorized';
 import { AuthProvider } from './context/AuthContext';
@@ -33,6 +34,7 @@ function App() {
                         <Route path="/repositories" element={<Repositories />} />
                         <Route path="/repositories/:id" element={<RepositoryDetail />} />
                         <Route path="/dependencies" element={<Dependencies />} />
+                        <Route path="/leaderboard" element={<Leaderboard />} />
                         <Route path="/settings" element={<Settings />} />
                       </Routes>
                     </Layout>

@@ -76,7 +76,7 @@
   }
   main.frame { padding-block: 16px calc(65px + env(safe-area-inset-bottom)); }
   .destinations {
-    @apply fixed inset-x-0 bottom-0 grid grid-cols-4;
+    @apply fixed inset-x-0 bottom-0 grid grid-cols-5;
     padding-bottom: env(safe-area-inset-bottom);
     background: color-mix(in srgb, var(--color-neutral-100) 82%, transparent);
     backdrop-filter: saturate(180%) blur(20px);

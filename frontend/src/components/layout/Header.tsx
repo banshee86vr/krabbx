@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, useNavigate } from 'react-router-dom';
-import { GitBranch, LayoutDashboard, LogOut, Package, RefreshCw, Settings, User } from 'lucide-react';
+import { GitBranch, LayoutDashboard, LogOut, Package, RefreshCw, Settings, Trophy, User } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useScan } from '../../context/ScanContext';
 import { Brand } from '../Brand';
@@ -9,6 +9,7 @@ const destinations = [
   { to: '/', label: 'Dashboard', icon: LayoutDashboard },
   { to: '/repositories', label: 'Repositories', icon: GitBranch },
   { to: '/dependencies', label: 'Dependencies', icon: Package },
+  { to: '/leaderboard', label: 'Leaderboard', icon: Trophy },
   { to: '/settings', label: 'Settings', icon: Settings },
 ];
 
