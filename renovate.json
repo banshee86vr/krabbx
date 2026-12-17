@@ -10,6 +10,11 @@
       "enabled": false
     },
     {
+      "description": "effect 4 breaks Prisma config load (pnpm override stays on 3.x until @prisma/config supports it)",
+      "matchPackageNames": ["effect"],
+      "enabled": false
+    },
+    {
       "description": "Postgres major upgrades need an explicit dump/restore or pg_upgrade plan",
       "matchDatasources": ["docker"],
       "matchPackageNames": ["postgres"],
