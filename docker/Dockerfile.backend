@@ -4,7 +4,7 @@ FROM node:26-alpine AS builder
 WORKDIR /workspace
 
 # Install pnpm (match packageManager in package.json)
-RUN npm install -g pnpm@12.23.0
+RUN npm install -g pnpm@12.29.0
 
 # Copy workspace configuration
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
@@ -33,30 +33,26 @@ WORKDIR /workspace
 
 # Apply latest security patches, then runtime dependencies
 RUN apk upgrade --no-cache && apk add --no-cache openssl wget && \
-    npm install -g npm@latest pnpm@12.23.0
+    npm install -g pnpm@12.29.0
 
 # Copy workspace configuration
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY backend/package.json ./backend/
-COPY backend/prisma.config.ts ./backend/
-COPY backend/prisma ./backend/prisma
 
-# Install ALL dependencies (need Prisma CLI for generation)
-RUN pnpm install --frozen-lockfile --filter backend
+# Production runtime deps only (Prisma client is compiled into dist from the builder).
+RUN pnpm install --frozen-lockfile --filter backend --prod --ignore-scripts
 
-# Generate Prisma client
+# Built app from builder (dist includes generated Prisma client and CJS patch).
 WORKDIR /workspace/backend
-RUN pnpm exec prisma generate
-
-# Copy built application from builder (includes post-tsc Prisma CJS patch from `pnpm run build`)
 COPY --from=builder /workspace/backend/dist ./dist
 
 # Cleanup to reduce image size (be selective - don't break pnpm!).
 # Drop global npm/npx after install: runtime only needs node, and npm's
 # nested deps (brace-expansion, ip-address) otherwise fail Trivy HIGH scans.
 RUN pnpm store prune && \
-    npm uninstall -g npm || true && \
+    npm uninstall -g npm pnpm || true && \
     rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx \
+      /usr/local/lib/node_modules/pnpm /usr/local/bin/pnpm \
       /root/.npm /root/.cache /root/.local /root/.pnpm-store /tmp/* /var/cache/apk/*
 
 # Create non-root user and set permissions
