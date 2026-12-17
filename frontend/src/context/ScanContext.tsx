@@ -33,8 +33,10 @@ export function ScanProvider({ children }: { children: React.ReactNode }) {
   const queryClient = useQueryClient();
   const [scan, setScan] = useState<ScanProgress>(emptyScanState);
   const revision = useRef(0);
-  const scanningRef = useRef(scan.isScanning);
-  scanningRef.current = scan.isScanning;
+  const scanningRef = useRef(false);
+  useEffect(() => {
+    scanningRef.current = scan.isScanning;
+  }, [scan.isScanning]);
 
   const applyScanStatus = useCallback((status: Partial<ScanProgress>) => {
     revision.current++;
