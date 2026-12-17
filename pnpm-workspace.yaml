@@ -32,7 +32,7 @@ overrides:
   # GHSA-27r3-jxmh-p828: DoS via trailing bytes after compressed request body
   body-parser: '>=2.4.0'
   # GHSA-7589-6fvf-x4pw: ReDoS in Schema.TemplateLiteral (Prisma @prisma/config). Stay on 3.x; effect 4 breaks Prisma config load.
-  effect: 4.2.1
+  effect: 3.22.5
   deepmerge-ts: '>=8.0.0'
   mysql2: '>=3.22.0'
   lodash: '>=4.18.1'
