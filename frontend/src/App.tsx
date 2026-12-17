@@ -11,7 +11,6 @@ import { Unauthorized } from './pages/Unauthorized';
 import { AuthProvider } from './context/AuthContext';
 import { SocketProvider } from './context/SocketContext';
 import { ScanProvider } from './context/ScanContext';
-import { SidebarProvider } from './context/SidebarContext';
 
 function App() {
   return (
@@ -28,17 +27,15 @@ function App() {
               <ProtectedRoute>
                 <SocketProvider>
                   <ScanProvider>
-                    <SidebarProvider>
-                      <Layout>
-                        <Routes>
-                          <Route path="/" element={<Dashboard />} />
-                          <Route path="/repositories" element={<Repositories />} />
-                          <Route path="/repositories/:id" element={<RepositoryDetail />} />
-                          <Route path="/dependencies" element={<Dependencies />} />
-                          <Route path="/settings" element={<Settings />} />
-                        </Routes>
-                      </Layout>
-                    </SidebarProvider>
+                    <Layout>
+                      <Routes>
+                        <Route path="/" element={<Dashboard />} />
+                        <Route path="/repositories" element={<Repositories />} />
+                        <Route path="/repositories/:id" element={<RepositoryDetail />} />
+                        <Route path="/dependencies" element={<Dependencies />} />
+                        <Route path="/settings" element={<Settings />} />
+                      </Routes>
+                    </Layout>
                   </ScanProvider>
                 </SocketProvider>
               </ProtectedRoute>

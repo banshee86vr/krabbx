@@ -1,4 +1,10 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
-  <rect width="100" height="100" rx="20" fill="#4f46e5"></rect>
-  <text x="50" y="68" font-size="50" text-anchor="middle" fill="white">R</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="tide" x2="100%" y2="100%">
+      <stop stop-color="#211e19"/>
+      <stop offset="1" stop-color="#087d90"/>
+    </linearGradient>
+  </defs>
+  <rect width="1024" height="1024" fill="url(#tide)"/>
+  <path fill="#f6f5ef" d="M152 786V514Q152 294 416 206V404L302 518H722L608 404V206Q872 294 872 514V786H670V664H354V786Z"/>
 </svg>

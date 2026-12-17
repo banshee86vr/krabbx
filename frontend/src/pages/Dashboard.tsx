@@ -1,711 +1,220 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  GitBranch,
-  AlertTriangle,
-  CheckCircle,
-  Clock,
-  Loader2,
-  Package,
-  ChevronDown,
-  AlertCircle,
-  Info,
-  ChevronUp,
-  ExternalLink,
+  ArrowUpRight, ArrowRight, CheckCircle2, ChevronDown, Clock, ExternalLink, GitBranch,
+  GitPullRequest, Package, RefreshCw, ShieldCheck,
 } from 'lucide-react';
-import {
-  ComposedChart,
-  Bar,
-  Line,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-  Legend,
-  ResponsiveContainer,
-  PieChart,
-  Pie,
-  Cell,
-} from 'recharts';
-import { dashboardApi } from '../services/api';
-import { cn, formatRelativeTime, getDependencyTypeLabel } from '../lib/utils';
-import { Link } from 'react-router-dom';
 import { useSocket } from '../context/SocketContext';
 import { useScan } from '../context/ScanContext';
+import { dashboardApi } from '../services/api';
+import { formatRelativeTime, getDependencyTypeLabel, getUpdateTypeColor } from '../lib/utils';
 import { GamificationSection } from '../components/gamification/GamificationSection';
+import { ScanTrends } from '../components/ScanTrends';
+import type { DashboardSummary } from '../types';
 
-const chartColors = {
-  barFill: '#22d3ee',
-  lineStroke: '#34d399',
-  lineDot: '#10b981',
-  gridStroke: '#27272a',
-  axisStroke: '#71717a',
-  tooltipBg: '#18181b',
-  tooltipBorder: '#3f3f46',
-  tooltipText: '#e4e4e7',
-  pieAdopted: '#22d3ee',
-  pieNotAdopted: '#3f3f46',
-};
+const repositoriesUrl = '/repositories?hasOutdated=true';
+const dependenciesUrl = '/dependencies?isOutdated=true';
+const number = new Intl.NumberFormat('en-US');
+
+function Overview({ repositories, dependencies }: DashboardSummary) {
+  const metrics = [
+    { label: 'Outdated', value: number.format(dependencies.outdated), icon: Package,
+      note: `of ${number.format(dependencies.total)} dependencies`, to: dependenciesUrl, color: 'text-warning-200' },
+    { label: 'Open PRs', value: number.format(dependencies.openPRs), icon: GitPullRequest,
+      note: 'Renovate updates', to: '/dependencies?hasOpenPR=true', color: 'text-action-200' },
+    { label: 'Adoption', value: `${repositories.adoptionRate}%`, icon: ShieldCheck,
+      note: `${repositories.adopted} adopted · ${repositories.notAdopted} pending`, to: '/repositories?adopted=true', color: 'text-success-200' },
+    { label: 'Repositories', value: number.format(repositories.total), icon: GitBranch,
+      note: `${repositories.archived} archived`, to: '/repositories', color: 'text-neutral-500' },
+  ];
+  return (
+    <div className="card grid grid-cols-2 gap-px overflow-hidden bg-neutral-300 sm:grid-cols-4">
+      {metrics.map(({ label, value, icon: Icon, note, to, color }) => (
+        <Link key={label} to={to}
+          className="group bg-neutral-100 p-3 text-neutral-600 hover:bg-neutral-200 focus-visible:outline-offset-[-3px] sm:p-5">
+          <span className="flex items-center gap-2 text-xs font-semibold sm:text-sm">
+            <Icon className={`size-4 shrink-0 ${color}`} /> {label}
+            <ArrowUpRight className="ml-auto hidden size-4 text-neutral-400 group-hover:text-action-200 lg:block" />
+          </span>
+          <strong className="my-1 block font-heading text-[clamp(1.65rem,4vw,2.25rem)] leading-tight tracking-tight text-neutral-700">{value}</strong>
+          <span className="block text-xs leading-relaxed text-neutral-400">{note}</span>
+        </Link>
+      ))}
+    </div>
+  );
+}
+
+type PackageUpdate = Awaited<ReturnType<typeof dashboardApi.getTopOutdated>>[number];
+
+function PackageRow({ item }: { item: PackageUpdate }) {
+  return (
+    <details className="group">
+      <summary className="flex min-h-16 list-none items-center gap-2 rounded-hds-md px-4 hover:bg-neutral-200 sm:px-5">
+        <span className="min-w-0 flex-1 py-2">
+          <span className="block font-semibold text-neutral-700">{item.packageName}</span>
+          <span className="text-xs text-neutral-400">
+            {getDependencyTypeLabel(item.dependencyType)} · <span className="font-mono">{item.currentVersion} → {item.latestVersion}</span>
+          </span>
+        </span>
+        <span className={getUpdateTypeColor(item.updateType)}>{item.updateType ?? 'update'}</span>
+        <span className="flex min-w-10 items-center justify-end gap-1 text-xs text-neutral-500">
+          <GitBranch className="size-3.5" />{item.occurrences}<span className="sr-only">repositories</span>
+        </span>
+        <ChevronDown className="size-4 shrink-0 transition-transform group-open:rotate-180" />
+      </summary>
+      <ul className="bg-neutral-50 px-5">
+        {item.repositories.map(repo => (
+          <li key={repo.id} className="flex min-h-11 items-center justify-between gap-2">
+            <Link className="py-2" to={`/repositories/${repo.id}`} state={{ from: '/' }}>{repo.name}</Link>
+            {repo.hasOpenPR && repo.prUrl && (
+              <a href={repo.prUrl} className="flex shrink-0 items-center gap-1 py-2" target="_blank" rel="noopener noreferrer">
+                View PR <ExternalLink className="size-3" />
+              </a>
+            )}
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
+function PanelTitle({ title, to }: { title: string; to: string }) {
+  return (
+    <div className="flex items-center justify-between gap-2 border-b border-neutral-200 px-4 py-2 sm:px-5">
+      <h2>{title}</h2>
+      <Link to={to} aria-label={`View all ${title.toLowerCase()}`}
+        className="flex min-h-11 shrink-0 items-center gap-1 text-xs font-semibold">
+        View all <ArrowRight className="size-3.5" />
+      </Link>
+    </div>
+  );
+}
 
 export function Dashboard() {
-  const queryClient = useQueryClient();
+  const [allRepos, setAllRepos] = useState(false);
+  const [allPackages, setAllPackages] = useState(false);
   const { socket } = useSocket();
-  const { scan } = useScan();
-  const wasScanningRef = useRef(scan.isScanning);
-
-  const { data: summary, isLoading, error: summaryError } = useQuery({
-    queryKey: ['dashboard', 'summary'],
-    queryFn: dashboardApi.getSummary,
-    refetchInterval: 60000,
-    staleTime: 30000,
-    refetchOnWindowFocus: false,
-    retry: 2,
-  });
-
-  const { data: trends } = useQuery({
-    queryKey: ['dashboard', 'trends'],
-    queryFn: () => dashboardApi.getTrends(30),
-    staleTime: 30000,
-    refetchOnWindowFocus: false,
-    retry: 2,
-  });
-
-  const { data: topOutdated } = useQuery({
-    queryKey: ['dashboard', 'top-outdated'],
-    queryFn: () => dashboardApi.getTopOutdated(10),
-    refetchInterval: 60000,
-    staleTime: 30000,
-    refetchOnWindowFocus: false,
-    retry: 2,
-  });
-
-  const {
-    data: gamification,
-    isLoading: gamificationLoading,
-    error: gamificationError,
-  } = useQuery({
-    queryKey: ['dashboard', 'gamification'],
-    queryFn: dashboardApi.getGamification,
-    refetchInterval: 60000,
-    staleTime: 30000,
-    refetchOnWindowFocus: false,
-    retry: 1,
-  });
-
-  useEffect(() => {
-    if (trends?.dependencyTrends && trends.dependencyTrends.length > 0) {
-      console.log('Trends data loaded:', {
-        count: trends.dependencyTrends.length,
-        firstEntry: trends.dependencyTrends[0],
-        lastEntry: trends.dependencyTrends[trends.dependencyTrends.length - 1]
-      });
-    }
-  }, [trends?.dependencyTrends]);
+  const { scan, organizationScan } = useScan();
+  const client = useQueryClient();
+  const options = { staleTime: 30_000, refetchInterval: 60_000, refetchOnWindowFocus: false, retry: 2 };
+  const summary = useQuery({ ...options, queryKey: ['dashboard', 'summary'], queryFn: dashboardApi.getSummary });
+  const packages = useQuery({ ...options, queryKey: ['dashboard', 'top-outdated'], queryFn: () => dashboardApi.getTopOutdated(10) });
+  const health = useQuery({ ...options, queryKey: ['dashboard', 'gamification'], queryFn: dashboardApi.getGamification, retry: 1 });
 
   useEffect(() => {
     if (!socket) return;
-
-    const handleUpdate = () => {
-      queryClient.invalidateQueries({ 
-        queryKey: ['dashboard'],
-        refetchType: 'active',
-      });
-    };
-
-    const handleScanComplete = () => {
-      console.log('Scan completed, refreshing dashboard data');
-      queryClient.invalidateQueries({ 
-        queryKey: ['dashboard'],
-        refetchType: 'active',
-      });
-    };
-
-    socket.on('repository:updated', handleUpdate);
-    socket.on('repo:scanned', handleUpdate);
-    socket.on('scan:complete', handleScanComplete);
-
+    const update = () => void client.invalidateQueries({ queryKey: ['dashboard'] }, { cancelRefetch: false });
+    socket.on('repository:updated', update);
+    socket.on('repo:scanned', update);
     return () => {
-      socket.off('repository:updated', handleUpdate);
-      socket.off('repo:scanned', handleUpdate);
-      socket.off('scan:complete', handleScanComplete);
+      socket.off('repository:updated', update);
+      socket.off('repo:scanned', update);
     };
-  }, [socket, queryClient]);
+  }, [socket, client]);
 
-  useEffect(() => {
-    const wasScanning = wasScanningRef.current;
-    wasScanningRef.current = scan.isScanning;
-
-    if (!wasScanning || scan.isScanning) {
-      return;
-    }
-
-    const refreshTimeout = window.setTimeout(() => {
-      void queryClient.refetchQueries({
-        queryKey: ['dashboard'],
-        type: 'active',
-      });
-    }, 750);
-
-    return () => {
-      window.clearTimeout(refreshTimeout);
-    };
-  }, [scan.isScanning, queryClient]);
-
-  if (isLoading) {
-    return <DashboardSkeleton />;
-  }
-
-  if (summaryError) {
+  const data = summary.data;
+  if (summary.isLoading) return (
+    <div role="status" className="space-y-5">
+      <h1>Dashboard</h1><span className="sr-only">Loading dashboard</span>
+      <div className="card h-36" /><div className="card h-96" />
+    </div>
+  );
+  if (!data || !data.repositories.total) {
+    const failed = summary.isError;
     return (
-      <div className="flex items-center justify-center min-h-[400px]">
-        <div className="text-center">
-          <AlertTriangle className="w-12 h-12 text-critical-200 mx-auto mb-3" />
-          <h3 className="text-lg font-semibold text-neutral-700 mb-2">
-            Error loading dashboard
-          </h3>
-          <p className="text-neutral-500 mb-4">
-            {summaryError instanceof Error ? summaryError.message : 'Unable to load dashboard data'}
-          </p>
-          <button
-            onClick={() => queryClient.invalidateQueries({ queryKey: ['dashboard'] })}
-            className="btn-primary"
-          >
-            Retry
-          </button>
-        </div>
-      </div>
+      <section className="card space-y-4 px-4 py-16 text-center">
+        <h1>{failed ? 'Could not load dashboard' : scan.isScanning ? 'Discovering repositories' : 'No repositories yet'}</h1>
+        <p className="text-sm text-neutral-500">
+          {failed ? 'Check your connection and try again.' : 'Scan your organization to see Renovate adoption and dependency updates.'}
+        </p>
+        {failed ? <button className="btn-secondary" onClick={() => summary.refetch()}>Retry</button>
+          : !scan.isScanning && <button className="btn-primary" disabled={organizationScan.isPending} onClick={() => organizationScan.mutate()}>Start scan</button>}
+      </section>
     );
   }
 
-  if (!summary && !isLoading) {
-    return (
-      <div className="flex items-center justify-center min-h-[400px]">
-        <div className="text-center">
-          <AlertTriangle className="w-12 h-12 text-warning-200 mx-auto mb-3" />
-          <h3 className="text-lg font-semibold text-neutral-700 mb-2">
-            No dashboard data available
-          </h3>
-          <p className="text-neutral-500 mb-4">
-            Please run a scan to populate the dashboard
-          </p>
-          <button
-            onClick={() => queryClient.invalidateQueries({ queryKey: ['dashboard'] })}
-            className="btn-primary"
-          >
-            Refresh
-          </button>
-        </div>
-      </div>
-    );
-  }
-
-  const adoptionData = summary ? [
-    { name: 'Adopted', value: summary.repositories.adopted },
-    { name: 'Not Adopted', value: summary.repositories.notAdopted },
-  ] : [];
-
+  const maxOutdated = Math.max(1, ...data.topOutdated.map(row => row.outdatedDependencies));
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-neutral-700">Dashboard</h1>
-        <p className="text-neutral-500 mt-1">Monitor Renovate Bot adoption and outdated dependencies</p>
-      </div>
-
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-        <StatCard
-          title="Total Repositories"
-          value={summary?.repositories.total || 0}
-          icon={GitBranch}
-          color="info"
-          subtitle={`${summary?.repositories.archived || 0} archived`}
-          isScanning={scan.isScanning}
-        />
-        <StatCard
-          title="Renovate Adopted"
-          value={summary?.repositories.adopted || 0}
-          icon={CheckCircle}
-          color="success"
-          subtitle={`${summary?.repositories.adoptionRate || 0}% adoption rate`}
-          isScanning={scan.isScanning}
-        />
-        <StatCard
-          title="Outdated Dependencies"
-          value={summary?.dependencies.outdated || 0}
-          icon={AlertTriangle}
-          color="warning"
-          subtitle={`${summary?.dependencies.openPRs || 0} open PRs`}
-          isScanning={scan.isScanning}
-        />
-      </div>
-
-      <GamificationSection
-        summary={gamification}
-        isLoading={gamificationLoading}
-        error={gamificationError instanceof Error ? gamificationError : null}
-      />
-
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <div className="lg:col-span-2 card p-6">
-          <div className="flex items-center gap-2 mb-4">
-            <h2 className="text-lg font-semibold text-neutral-700">Dependency Trends</h2>
-            {scan.isScanning && (
-              <Loader2 className="w-4 h-4 text-action-200 animate-spin" />
-            )}
-          </div>
-          <div className="h-72 relative">
-            {trends?.dependencyTrends && trends.dependencyTrends.length > 0 ? (
-              <ResponsiveContainer width="100%" height="100%">
-                <ComposedChart data={trends.dependencyTrends}>
-                  <CartesianGrid strokeDasharray="3 3" stroke={chartColors.gridStroke} />
-                  <XAxis
-                    dataKey="timestamp"
-                    tickFormatter={(value) => {
-                      try {
-                        if (!value) return '';
-                        const date = new Date(value);
-                        if (Number.isNaN(date.getTime())) return '';
-                        const month = date.toLocaleDateString('en-US', { month: 'short' });
-                        const day = date.getDate();
-                        const hours = String(date.getHours()).padStart(2, '0');
-                        const minutes = String(date.getMinutes()).padStart(2, '0');
-                        return `${month} ${day} ${hours}:${minutes}`;
-                      } catch {
-                        return '';
-                      }
-                    }}
-                    stroke={chartColors.axisStroke}
-                    fontSize={11}
-                    angle={-45}
-                    textAnchor="end"
-                    height={70}
-                  />
-                  <YAxis stroke={chartColors.axisStroke} fontSize={12} />
-                  <Tooltip
-                    contentStyle={{
-                      backgroundColor: chartColors.tooltipBg,
-                      border: `1px solid ${chartColors.tooltipBorder}`,
-                      borderRadius: '6px',
-                      color: chartColors.tooltipText,
-                    }}
-                    labelFormatter={(value) => {
-                      if (value == null || (typeof value !== 'string' && typeof value !== 'number')) {
-                        return '';
-                      }
-                      const date = new Date(value);
-                      if (Number.isNaN(date.getTime())) return '';
-                      return date.toLocaleString('en-US', {
-                        month: 'short',
-                        day: 'numeric',
-                        hour: '2-digit',
-                        minute: '2-digit'
-                      });
-                    }}
-                  />
-                  <Legend 
-                    wrapperStyle={{ 
-                      paddingTop: '20px',
-                      fontSize: '12px',
-                    }}
-                  />
-                  <Bar
-                    dataKey="totalDependencies"
-                    name="Total Dependencies"
-                    fill={chartColors.barFill}
-                    radius={[4, 4, 0, 0]}
-                  />
-                  <Line
-                    type="monotone"
-                    dataKey="openPRs"
-                    name="Open PRs"
-                    stroke={chartColors.lineStroke}
-                    strokeWidth={3}
-                    dot={{ fill: chartColors.lineDot, r: 4 }}
-                    activeDot={{ r: 6 }}
-                  />
-                </ComposedChart>
-              </ResponsiveContainer>
-            ) : (
-              <div className="absolute inset-0 flex items-center justify-center">
-                <div className="text-center">
-                  <Clock className="w-12 h-12 text-neutral-300 mx-auto mb-3" />
-                  <p className="text-neutral-500">No scan data available</p>
-                  <p className="text-sm text-neutral-400 mt-1">Run a scan to see trends</p>
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
-
-        <div className="card p-6">
-          <div className="flex items-center gap-2 mb-4">
-            <h2 className="text-lg font-semibold text-neutral-700">Adoption Rate</h2>
-            {scan.isScanning && (
-              <Loader2 className="w-4 h-4 text-action-200 animate-spin" />
-            )}
-          </div>
-          <div className="h-48 relative">
-            {summary && (summary.repositories.adopted > 0 || summary.repositories.notAdopted > 0) ? (
-              <>
-                <ResponsiveContainer width="100%" height="100%">
-                  <PieChart>
-                    <Pie
-                      data={adoptionData}
-                      cx="50%"
-                      cy="50%"
-                      innerRadius={50}
-                      outerRadius={70}
-                      paddingAngle={2}
-                      dataKey="value"
-                    >
-                      <Cell fill={chartColors.pieAdopted} />
-                      <Cell fill={chartColors.pieNotAdopted} />
-                    </Pie>
-                    <Tooltip 
-                      contentStyle={{
-                        backgroundColor: chartColors.tooltipBg,
-                        border: `1px solid ${chartColors.tooltipBorder}`,
-                        borderRadius: '6px',
-                        color: chartColors.tooltipText,
-                      }}
-                    />
-                  </PieChart>
-                </ResponsiveContainer>
-                <div className="flex justify-center gap-6 mt-2">
-                  <div className="flex items-center gap-2">
-                    <div className="w-3 h-3 rounded-full" style={{ backgroundColor: chartColors.pieAdopted }} />
-                    <span className="text-sm text-neutral-500">Adopted</span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <div className="w-3 h-3 rounded-full" style={{ backgroundColor: chartColors.pieNotAdopted }} />
-                    <span className="text-sm text-neutral-500">Not Adopted</span>
-                  </div>
-                </div>
-              </>
-            ) : (
-              <div className="absolute inset-0 flex items-center justify-center">
-                <div className="text-center">
-                  <GitBranch className="w-12 h-12 text-neutral-300 mx-auto mb-3" />
-                  <p className="text-neutral-500">No repositories</p>
-                  <p className="text-sm text-neutral-400 mt-1">Scan to view adoption</p>
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
-      </div>
-
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-stretch">
-        <div className="card flex flex-col min-h-0 h-[min(32rem,55vh)] w-full">
-          <div className="px-6 py-4 border-b border-neutral-200 flex-shrink-0">
-            <div className="flex items-center gap-2">
-              <h2 className="text-lg font-semibold text-neutral-700">Top Outdated Repositories</h2>
-              {scan.isScanning && (
-                <Loader2 className="w-4 h-4 text-action-200 animate-spin" />
-              )}
-            </div>
-          </div>
-          <div className="divide-y divide-neutral-200 flex-1 min-h-0 overflow-y-auto overscroll-contain">
-            {summary?.topOutdated && summary.topOutdated.length > 0 ? (
-              summary.topOutdated.map((repo) => (
-                <Link
-                  key={repo.id}
-                  to={`/repositories/${repo.id}`}
-                  className="flex items-center justify-between px-6 py-4 hover:bg-neutral-200 transition-colors"
-                >
-                  <div className="flex items-center gap-3">
-                    <GitBranch className="w-5 h-5 text-neutral-400" />
-                    <div>
-                      <p className="font-medium text-neutral-700">{repo.name}</p>
-                      <p className="text-sm text-neutral-500">
-                        {repo.outdatedDependencies} outdated dependencies
-                      </p>
-                    </div>
-                  </div>
-                  
-                  <div className="flex items-center gap-2">
-                    {repo.updateTypeSummary.major > 0 && (
-                      <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold uppercase bg-critical-50 text-critical-400 border border-critical-100">
-                        <AlertCircle className="w-3.5 h-3.5" />
-                        <span>{repo.updateTypeSummary.major}</span>
-                      </div>
-                    )}
-                    {repo.updateTypeSummary.minor > 0 && (
-                      <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold uppercase bg-warning-50 text-warning-400 border border-warning-100">
-                        <AlertTriangle className="w-3.5 h-3.5" />
-                        <span>{repo.updateTypeSummary.minor}</span>
-                      </div>
-                    )}
-                    {repo.updateTypeSummary.patch > 0 && (
-                      <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold uppercase bg-action-50 text-action-200 border border-action-100">
-                        <Info className="w-3.5 h-3.5" />
-                        <span>{repo.updateTypeSummary.patch}</span>
-                      </div>
-                    )}
-                  </div>
-                </Link>
-              ))
-            ) : (
-              <div className="flex-1 flex items-center justify-center">
-                <div className="text-center py-8">
-                  <CheckCircle className="w-12 h-12 text-neutral-300 mx-auto mb-3" />
-                  <p className="text-neutral-500">No outdated repositories</p>
-                </div>
-              </div>
-            )}
-          </div>
-          <div className="px-6 py-3 border-t border-neutral-200 bg-neutral-50 flex-shrink-0">
-            <Link to="/repositories?hasOutdated=true" className="text-sm text-action-200 hover:text-action-300">
-              View all repositories
-            </Link>
-          </div>
-        </div>
-
-        <div className="card flex flex-col min-h-0 h-[min(32rem,55vh)] w-full">
-          <div className="px-6 py-4 border-b border-neutral-200 flex-shrink-0">
-            <div className="flex items-center gap-2">
-              <h2 className="text-lg font-semibold text-neutral-700">Top Outdated Dependencies</h2>
-              {scan.isScanning && (
-                <Loader2 className="w-4 h-4 text-action-200 animate-spin" />
-              )}
-            </div>
-          </div>
-          <div className="divide-y divide-neutral-200 flex-1 min-h-0 overflow-y-auto overscroll-contain">
-            {topOutdated && topOutdated.length > 0 ? (
-              topOutdated.map((dep) => (
-                <TopOutdatedDependencyItem key={`${dep.packageName}-${dep.packageManager}`} dependency={dep} />
-              ))
-            ) : (
-              <div className="flex-1 flex items-center justify-center">
-                <div className="text-center py-8">
-                  <CheckCircle className="w-12 h-12 text-neutral-300 mx-auto mb-3" />
-                  <p className="text-neutral-500">No outdated dependencies</p>
-                </div>
-              </div>
-            )}
-          </div>
-          <div className="px-6 py-3 border-t border-neutral-200 bg-neutral-50 flex-shrink-0">
-            <Link to="/dependencies?isOutdated=true" className="text-sm text-action-200 hover:text-action-300">
-              View all outdated dependencies
-            </Link>
-          </div>
-        </div>
-
-        <div className="card flex flex-col min-h-0 h-[min(32rem,55vh)] w-full">
-          <div className="px-6 py-4 border-b border-neutral-200 flex-shrink-0">
-            <div className="flex items-center gap-2">
-              <h2 className="text-lg font-semibold text-neutral-700">Recent Activity</h2>
-              {scan.isScanning && (
-                <Loader2 className="w-4 h-4 text-action-200 animate-spin" />
-              )}
-            </div>
-          </div>
-          <div className="divide-y divide-neutral-200 flex-1 min-h-0 overflow-y-auto overscroll-contain">
-            {summary?.recentScans && summary.recentScans.length > 0 ? (
-              summary.recentScans.map((scan) => (
-                <div key={scan.id} className="flex items-center justify-between px-6 py-4">
-                  <div className="flex items-center gap-3">
-                    <div className={cn(
-                      'w-8 h-8 rounded-full flex items-center justify-center',
-                      scan.status === 'completed' ? 'bg-success-50' : 'bg-neutral-100'
-                    )}>
-                      {scan.status === 'completed' ? (
-                        <CheckCircle className="w-4 h-4 text-success-300" />
-                      ) : (
-                        <Clock className="w-4 h-4 text-neutral-500" />
-                      )}
-                    </div>
-                    <div>
-                      <p className="font-medium text-neutral-700">{scan.repository?.name}</p>
-                      <p className="text-sm text-neutral-500">
-                        {scan.newUpdatesFound} new updates found
-                      </p>
-                    </div>
-                  </div>
-                  <span className="text-sm text-neutral-400">
-                    {formatRelativeTime(scan.createdAt)}
-                  </span>
-                </div>
-              ))
-            ) : (
-              <div className="flex-1 flex items-center justify-center">
-                <div className="text-center py-8">
-                  <Clock className="w-12 h-12 text-neutral-300 mx-auto mb-3" />
-                  <p className="text-neutral-500">No recent activity</p>
-                  <p className="text-sm text-neutral-400 mt-1">Start a scan to see activity</p>
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-interface StatCardProps {
-  title: string;
-  value: number | string;
-  icon: React.ElementType;
-  color: 'primary' | 'success' | 'warning' | 'info';
-  subtitle?: string;
-  isScanning?: boolean;
-}
-
-function TopOutdatedDependencyItem({ dependency }: {
-  dependency: {
-    packageName: string;
-    packageManager: string;
-    dependencyType: string;
-    currentVersion: string;
-    latestVersion: string;
-    updateType: string | null;
-    occurrences: number;
-    repositories: Array<{
-      id: string;
-      name: string;
-      hasOpenPR: boolean;
-      prUrl: string | null;
-    }>;
-  };
-}) {
-  const [isExpanded, setIsExpanded] = useState(false);
-
-  const updateTypeClasses: Record<string, string> = {
-    major: 'bg-critical-50 text-critical-400 border border-critical-100',
-    minor: 'bg-warning-50 text-warning-400 border border-warning-100',
-    patch: 'bg-action-50 text-action-200 border border-action-100',
-  };
-
-  const badgeClass = dependency.updateType && updateTypeClasses[dependency.updateType]
-    ? updateTypeClasses[dependency.updateType]
-    : 'bg-neutral-50 text-neutral-500 border border-neutral-200';
-
-  return (
-    <div>
-      <button
-        onClick={() => setIsExpanded(!isExpanded)}
-        className="w-full text-left px-6 py-4 hover:bg-neutral-200 transition-colors"
-      >
-        <div className="flex items-start justify-between gap-4">
-          <div className="flex items-start gap-3 flex-1 min-w-0">
-            <Package className="w-5 h-5 text-neutral-400 flex-shrink-0 mt-0.5" />
-            <div className="flex-1 min-w-0 space-y-1.5">
-              <h3 className="font-semibold text-base text-neutral-700 truncate">
-                {dependency.packageName}
-              </h3>
-              <div className="text-xs text-neutral-400 font-mono">
-                {dependency.currentVersion} → {dependency.latestVersion}
-              </div>
-              <div className="text-xs text-neutral-500">
-                {getDependencyTypeLabel(dependency.dependencyType)}
-              </div>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-3 flex-shrink-0">
-            <div
-              className={cn('inline-flex items-center justify-between px-2.5 py-1 rounded-full font-semibold text-xs uppercase tracking-wide w-28', badgeClass)}
-            >
-              <span>{dependency.updateType || 'update'}</span>
-              <div className="flex items-center gap-1">
-                <GitBranch className="w-3.5 h-3.5" />
-                <span>{dependency.occurrences}</span>
-              </div>
-            </div>
-            {isExpanded ? (
-              <ChevronUp className="w-5 h-5 text-neutral-400" />
-            ) : (
-              <ChevronDown className="w-5 h-5 text-neutral-400" />
-            )}
-          </div>
-        </div>
-      </button>
-
-      {isExpanded && (
-        <div className="px-6 pb-4 pt-2">
-          <div className="pl-8 space-y-2">
-            <p className="text-xs font-semibold text-neutral-500 uppercase tracking-wide mb-3">
-              Used in {dependency.occurrences} {dependency.occurrences === 1 ? 'repository' : 'repositories'}
-            </p>
-            <div className="space-y-2">
-              {dependency.repositories.map((repo) => (
-                <div
-                  key={repo.id}
-                  className="flex items-center justify-between py-2.5 px-3 rounded-hds-sm bg-neutral-50 hover:bg-neutral-200 transition-colors"
-                >
-                  <Link
-                    to={`/repositories/${repo.id}`}
-                    className="flex items-center gap-2 text-sm font-medium text-neutral-600 hover:text-action-200 transition-colors"
-                  >
-                    <GitBranch className="w-4 h-4 flex-shrink-0" />
-                    <span>{repo.name}</span>
-                  </Link>
-                  {repo.hasOpenPR && repo.prUrl && (
-                    <a
-                      href={repo.prUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-action-200 hover:text-action-300 rounded-full bg-action-50 transition-colors"
-                    >
-                      <span>View PR</span>
-                      <ExternalLink className="w-3 h-3" />
-                    </a>
-                  )}
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
-
-function StatCard({ title, value, icon: Icon, color, subtitle, isScanning }: StatCardProps) {
-  const colorConfig = {
-    primary: { bg: 'linear-gradient(135deg, #0c181c, #164e63)', icon: 'text-action-200', border: '#164e63' },
-    success: { bg: 'linear-gradient(135deg, #052e1e, #064e3b)', icon: 'text-success-200', border: '#065f46' },
-    warning: { bg: 'linear-gradient(135deg, #422006, #713f12)', icon: 'text-warning-200', border: '#b45309' },
-    info: { bg: 'linear-gradient(135deg, #082f49, #0c4a6e)', icon: 'text-sky-200', border: '#0369a1' },
-  };
-  const cfg = colorConfig[color];
-
-  return (
-    <div className="bg-neutral-100 rounded-hds-xl p-6 transition-all hover:shadow-md border border-neutral-200" style={{ boxShadow: `0 1px 3px 0 #00000038` }}>
-      <div className="flex items-start justify-between">
-        <div className="flex-1">
-          <div className="flex items-center gap-2">
-            <p className="text-sm font-medium text-neutral-500">{title}</p>
-            {isScanning && (
-              <Loader2 className="w-4 h-4 text-action-200 animate-spin" />
-            )}
-          </div>
-          <p className="text-3xl font-bold text-neutral-700 mt-1">{value}</p>
-          {subtitle && (
-            <p className="text-sm text-neutral-500 mt-1">{subtitle}</p>
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h1>Dashboard</h1>
+        {summary.isError ? <button className="btn-ghost" onClick={() => summary.refetch()}>Refresh failed. Retry</button>
+          : data.recentScans[0] && (
+            <span className="inline-flex items-center gap-1.5 text-xs text-neutral-400">
+              <Clock className="size-3.5" /> Last scan {formatRelativeTime(data.recentScans[0].createdAt)}
+            </span>
           )}
-        </div>
-        <div className={cn('p-3 rounded-hds-lg', cfg.icon)} style={{ background: cfg.bg }}>
-          <Icon className="w-6 h-6" />
-        </div>
       </div>
-    </div>
-  );
-}
-
-function DashboardSkeleton() {
-  return (
-    <div className="space-y-6 animate-pulse">
-      <div className="h-8 bg-neutral-200 rounded w-48" />
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-        {[...Array(3)].map((_, i) => (
-          <div key={`skeleton-${i}`} className="card p-6 h-32" />
-        ))}
+      <Overview {...data} />
+      <div className="grid items-start gap-5 text-sm lg:grid-cols-2">
+        <section className="card">
+          <PanelTitle title="Outdated repositories" to={repositoriesUrl} />
+          <ul className="divide-y divide-neutral-200">
+            {data.topOutdated.slice(0, allRepos ? undefined : 5).map(repo => (
+              <li key={repo.id}>
+                <Link to={`/repositories/${repo.id}`} state={{ from: '/' }}
+                  className="group flex min-h-16 items-center gap-3 rounded-hds-md px-4 py-2 hover:bg-neutral-200 sm:px-5">
+                  <span className="min-w-0 flex-1">
+                    <span className="block font-semibold text-neutral-700 group-hover:text-action-200">{repo.name}</span>
+                    <span className="flex flex-wrap gap-x-3 text-xs text-neutral-400">
+                      {(['major', 'minor', 'patch'] as const).map(type => repo.updateTypeSummary[type] > 0 && (
+                        <span key={type}>{repo.updateTypeSummary[type]} {type}</span>
+                      ))}
+                    </span>
+                  </span>
+                  <span className="flex items-center gap-3">
+                    <span className="hidden h-1.5 w-20 rounded-full bg-neutral-300 sm:block" aria-hidden>
+                      <span className="block h-full rounded-full bg-warning-200"
+                        style={{ width: `${100 * repo.outdatedDependencies / maxOutdated}%` }} />
+                    </span>
+                    <strong className="min-w-6 text-right font-mono text-neutral-700">{repo.outdatedDependencies}</strong>
+                    <span className="sr-only">outdated dependencies</span>
+                    <ArrowUpRight className="size-4 text-neutral-400 group-hover:text-action-200" />
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+          {data.topOutdated.length > 5 && (
+            <button className="btn-ghost w-full" aria-expanded={allRepos} onClick={() => setAllRepos(!allRepos)}>
+              {allRepos ? 'Show fewer repositories' : `Show top ${data.topOutdated.length} repositories`}
+            </button>
+          )}
+          {!data.topOutdated.length && <p className="p-5 text-neutral-500">No outdated repositories.</p>}
+        </section>
+        <section className="card">
+          <PanelTitle title="Outdated dependencies" to={dependenciesUrl} />
+          <div className="divide-y divide-neutral-200">
+            {packages.data?.slice(0, allPackages ? undefined : 5).map(item => (
+              <PackageRow key={`${item.packageManager}:${item.packageName}`} item={item} />
+            ))}
+          </div>
+          {packages.data && packages.data.length > 5 && (
+            <button className="btn-ghost w-full" aria-expanded={allPackages} onClick={() => setAllPackages(!allPackages)}>
+              {allPackages ? 'Show fewer packages' : `Show top ${packages.data.length} packages`}
+            </button>
+          )}
+          {packages.isError ? <button className="btn-ghost" onClick={() => packages.refetch()}><RefreshCw className="size-4" /> Retry loading packages</button>
+            : !packages.data?.length && <p className="p-5 text-neutral-500">{packages.isLoading ? 'Loading packages...' : 'All dependencies are up to date.'}</p>}
+        </section>
       </div>
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <div className="lg:col-span-2 card h-96" />
-        <div className="card h-96" />
-      </div>
+      <ScanTrends />
+      <section className="card p-4 sm:p-5">
+        <h2>Recent activity</h2>
+        <ul className="mt-2 divide-y divide-neutral-200 text-sm">
+          {data.recentScans.map(item => (
+            <li key={item.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-3">
+              {item.status === 'completed' ? <CheckCircle2 className="size-4 text-success-200" /> : <Clock className="size-4" />}
+              <span className="font-semibold">{item.repository?.name || 'Organization scan'}</span>
+              <span className="text-xs text-neutral-500">{item.status} · {item.newUpdatesFound} new updates</span>
+              <time dateTime={item.createdAt} className="ml-auto text-xs text-neutral-400">{formatRelativeTime(item.createdAt)}</time>
+            </li>
+          ))}
+        </ul>
+        {!data.recentScans.length && <p className="text-sm text-neutral-500">No recent scans.</p>}
+      </section>
+      <GamificationSection summary={health.data} isLoading={health.isLoading} error={health.error} />
     </div>
   );
 }

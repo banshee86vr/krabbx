@@ -38,7 +38,7 @@ export function AvatarGroup({ contributors, max = 4, size = 'md' }: AvatarGroupP
   const remaining = contributors.length - max;
 
   return (
-    <div className="flex items-center -space-x-2">
+    <div className="flex flex-wrap items-center gap-1">
       {displayed.map((contributor) => (
         <a
           key={contributor.login}
@@ -46,7 +46,7 @@ export function AvatarGroup({ contributors, max = 4, size = 'md' }: AvatarGroupP
           target="_blank"
           rel="noopener noreferrer"
           title={contributor.login}
-          className="inline-block hover:z-10 transition-transform hover:scale-110"
+          className="inline-block rounded-full"
         >
           <Avatar
             src={contributor.avatarUrl}
