@@ -1,4 +1,5 @@
-import { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { useMutation, useQueryClient, type UseMutationResult } from '@tanstack/react-query';
 import { repositoryApi } from '../services/api';
 import { useSocket } from './SocketContext';
 
@@ -13,7 +14,7 @@ interface ScanProgress {
 
 interface ScanContextType {
   scan: ScanProgress;
-  startScan: () => void;
+  organizationScan: UseMutationResult<Awaited<ReturnType<typeof repositoryApi.scan>>, Error, void>;
 }
 
 const ScanContext = createContext<ScanContextType | undefined>(undefined);
@@ -29,140 +30,117 @@ const emptyScanState: ScanProgress = {
 
 export function ScanProvider({ children }: { children: React.ReactNode }) {
   const { socket } = useSocket();
+  const queryClient = useQueryClient();
   const [scan, setScan] = useState<ScanProgress>(emptyScanState);
+  const revision = useRef(0);
+  const scanningRef = useRef(scan.isScanning);
+  scanningRef.current = scan.isScanning;
 
   const applyScanStatus = useCallback((status: Partial<ScanProgress>) => {
+    revision.current++;
     setScan((prev) => ({
       ...prev,
       ...status,
     }));
   }, []);
 
-  const resetScan = useCallback(() => {
-    setScan(emptyScanState);
-  }, []);
-
   const startScan = useCallback(() => {
-    setScan((prev) => ({
-      ...prev,
-      isScanning: true,
-      scannedCount: 0,
-      totalToScan: prev.totalToScan,
-      progress: 0,
-      rateLimited: false,
-      totalAvailable: prev.totalAvailable,
-    }));
+    revision.current++;
+    setScan(prev => prev.isScanning ? prev : { ...emptyScanState, isScanning: true });
   }, []);
 
-  const syncScanStatus = useCallback(async () => {
-    try {
-      const status = await repositoryApi.getScanStatus();
-      setScan({
-        isScanning: status.isScanning,
-        scannedCount: status.scannedCount,
-        totalToScan: status.totalToScan,
-        progress: status.progress,
-        rateLimited: status.rateLimited,
-        totalAvailable: status.totalAvailable,
-      });
-    } catch (error) {
-      console.error('[ScanContext] Failed to sync scan status', error);
+  // All launch buttons share the pending state, including during navigation.
+  const organizationScan = useMutation({
+    mutationFn: repositoryApi.scan,
+    onSuccess: startScan,
+  });
+
+  const refreshResults = useCallback(() => {
+    for (const key of ['repository', 'repositories', 'dependencies', 'dashboard', 'settings']) {
+      void queryClient.invalidateQueries({ queryKey: [key] });
     }
-  }, []);
+  }, [queryClient]);
 
   useEffect(() => {
     let cancelled = false;
+    let timer: number | undefined;
+    let failures = 0;
+    const maxFailures = 5;
 
-    void Promise.resolve().then(async () => {
+    async function sync() {
+      // An event received during the request supersedes its snapshot.
+      const requestedAt = revision.current;
+      const wasScanning = scanningRef.current;
       try {
         const status = await repositoryApi.getScanStatus();
-
-        if (cancelled) {
-          return;
+        failures = 0;
+        if (!cancelled && requestedAt === revision.current) {
+          if (wasScanning && !status.isScanning) refreshResults();
+          setScan(status.isScanning ? status : emptyScanState);
         }
-
-        applyScanStatus({
-          isScanning: status.isScanning,
-          scannedCount: status.scannedCount,
-          totalToScan: status.totalToScan,
-          progress: status.progress,
-          rateLimited: status.rateLimited,
-          totalAvailable: status.totalAvailable,
-        });
       } catch (error) {
-        console.error('[ScanContext] Failed to sync initial scan status', error);
+        console.error('[ScanContext] Failed to sync scan status', error);
+        failures += 1;
+        if (failures >= maxFailures && scanningRef.current) {
+          revision.current += 1;
+          setScan(emptyScanState);
+        }
       }
-    });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [applyScanStatus]);
-
-  useEffect(() => {
-    if (!scan.isScanning) {
-      return;
+      if (!cancelled && scanningRef.current) timer = window.setTimeout(sync, 2000);
     }
 
-    const interval = window.setInterval(() => {
-      void syncScanStatus();
-    }, 2000);
-
+    void sync();
     return () => {
-      window.clearInterval(interval);
+      cancelled = true;
+      window.clearTimeout(timer);
     };
-  }, [scan.isScanning, syncScanStatus]);
+  }, [scan.isScanning, refreshResults]);
 
   useEffect(() => {
     if (!socket) return;
 
     // Scan lifecycle events
-    socket.on('scan:start', () => {
-      console.log('[ScanContext] Scan started');
+    function onStart() {
       startScan();
-      void syncScanStatus();
-    });
+    }
 
-    socket.on('scan:rate-limited', (data: { scanned: number; total: number; totalAvailable: number }) => {
-      console.log('[ScanContext] Rate limited:', data);
+    function onLimit(data: { total: number; totalAvailable: number }) {
       applyScanStatus({
         totalToScan: data.total,
         totalAvailable: data.totalAvailable,
         rateLimited: true,
       });
-    });
+    }
 
-    socket.on('repo:scanned', (data: { scannedCount: number; totalToScan: number; progress: number }) => {
-      console.log('[ScanContext] Repo scanned - Progress:', data.progress);
+    function onProgress(data: { scannedCount: number; totalToScan: number; progress: number }) {
       applyScanStatus({
         isScanning: true,
         scannedCount: data.scannedCount,
         totalToScan: data.totalToScan,
         progress: data.progress,
       });
-    });
+    }
 
-    socket.on('scan:complete', () => {
-      console.log('[ScanContext] Scan completed');
-      applyScanStatus({
-        isScanning: false,
-        progress: 100,
-      });
-      // Reset after 2 seconds
-      window.setTimeout(() => {
-        resetScan();
-      }, 2000);
-    });
+    function onComplete() {
+      revision.current++;
+      setScan(emptyScanState);
+      refreshResults();
+    }
+
+    socket.on('scan:start', onStart);
+    socket.on('scan:rate-limited', onLimit);
+    socket.on('repo:scanned', onProgress);
+    socket.on('scan:complete', onComplete);
 
     return () => {
-      socket.off('scan:start');
-      socket.off('scan:rate-limited');
-      socket.off('repo:scanned');
-      socket.off('scan:complete');
+      socket.off('scan:start', onStart);
+      socket.off('scan:rate-limited', onLimit);
+      socket.off('repo:scanned', onProgress);
+      socket.off('scan:complete', onComplete);
     };
-  }, [applyScanStatus, resetScan, socket, startScan, syncScanStatus]);
+  }, [applyScanStatus, refreshResults, socket, startScan]);
 
-  return <ScanContext.Provider value={{ scan, startScan }}>{children}</ScanContext.Provider>;
+  return <ScanContext.Provider value={{ scan, organizationScan }}>{children}</ScanContext.Provider>;
 }
 
 export function useScan() {

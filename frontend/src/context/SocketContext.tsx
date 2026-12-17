@@ -18,6 +18,7 @@ export function SocketProvider({ children }: { children: ReactNode }) {
     }
 
     return io(window.location.origin, {
+      autoConnect: false,
       transports: ['websocket', 'polling'],
     });
   });
@@ -40,6 +41,7 @@ export function SocketProvider({ children }: { children: ReactNode }) {
 
     socket.on('connect', handleConnect);
     socket.on('disconnect', handleDisconnect);
+    socket.connect();
 
     return () => {
       socket.off('connect', handleConnect);

@@ -1,513 +1,439 @@
-import { useState, useId, useEffect } from 'react';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useId, useRef, useState, type ReactNode } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  Settings as SettingsIcon,
-  GitBranch,
-  Clock,
-  AlertCircle,
-  CheckCircle,
-  RefreshCw,
-  Database,
-  Server,
-  Key,
-  Copy,
-  Trash2,
+  AlertCircle, Check, Clock, Copy, GitBranch, Key, RefreshCw, Server,
+  Settings as SettingsIcon, Trash2, type LucideIcon,
 } from 'lucide-react';
-import { settingsApi, dashboardApi, tokensApi } from '../services/api';
-import { cn, formatDateTime } from '../lib/utils';
+import { RevokeTokenDialog } from '../components/RevokeTokenDialog';
+import { Select } from '../components/Select';
 import { useScan } from '../context/ScanContext';
-import { useSocket } from '../context/SocketContext';
-import { useOrganizationScan } from '../hooks/useOrganizationScan';
+import { cn, formatDateTime } from '../lib/utils';
+import { dashboardApi, settingsApi, tokensApi } from '../services/api';
+import type { AppSettings } from '../types';
 
 export function Settings() {
-  const queryClient = useQueryClient();
-  const maxScanLimitId = useId();
-  const { scan } = useScan();
-  const { socket } = useSocket();
-  const scanMutation = useOrganizationScan();
-
-  const { data: settings, isLoading } = useQuery({
-    queryKey: ['settings'],
-    queryFn: settingsApi.get,
-  });
-
-  const { data: githubStatus } = useQuery({
-    queryKey: ['dashboard', 'github-status'],
-    queryFn: dashboardApi.getGitHubStatus,
-    refetchInterval: 60000,
-  });
-
-  const [scanInterval, setScanInterval] = useState<number | null>(null);
-  const [maxScanLimit, setMaxScanLimit] = useState<number | null>(null);
-  const [tokenName, setTokenName] = useState('');
-  const [tokenReadOnly, setTokenReadOnly] = useState(false);
-  const [createdToken, setCreatedToken] = useState<string | null>(null);
-  const [copyDone, setCopyDone] = useState(false);
-
-  const { data: tokensData, isLoading: tokensLoading } = useQuery({
-    queryKey: ['api-tokens'],
-    queryFn: tokensApi.list,
-  });
-
-  const createTokenMutation = useMutation({
-    mutationFn: () =>
-      tokensApi.create(tokenName.trim(), tokenReadOnly ? ['read'] : ['read', 'write']),
-    onSuccess: (created) => {
-      setCreatedToken(created.token);
-      setTokenName('');
-      setTokenReadOnly(false);
-      queryClient.invalidateQueries({ queryKey: ['api-tokens'] });
-    },
-  });
-
-  const revokeTokenMutation = useMutation({
-    mutationFn: (id: string) => tokensApi.revoke(id),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['api-tokens'] });
-    },
-  });
-
-  const updateMutation = useMutation({
-    mutationFn: settingsApi.update,
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['settings'] });
-      setScanInterval(null);
-      setMaxScanLimit(null);
-    },
-  });
-
-  // Listen for scan completion to update settings automatically
-  useEffect(() => {
-    if (!socket) return;
-
-    const handleScanComplete = () => {
-      console.log('[Settings] Scan completed, refreshing settings...');
-      // Invalidate settings to refetch and show updated lastFullScanAt
-      queryClient.invalidateQueries({ queryKey: ['settings'] });
-    };
-
-    socket.on('scan:complete', handleScanComplete);
-
-    return () => {
-      socket.off('scan:complete', handleScanComplete);
-    };
-  }, [socket, queryClient]);
-
-  const currentInterval = scanInterval ?? settings?.scanIntervalMinutes ?? 60;
-
-  const githubTargetsDisplay =
-    settings?.github?.targets?.length
-      ? settings.github.targets.join(', ')
-      : settings?.githubOrg || 'Not configured';
-
-  if (isLoading) {
-    return <SettingsSkeleton />;
-  }
+  const settingsQuery = useQuery({ queryKey: ['settings'], queryFn: settingsApi.get });
+  const settings = settingsQuery.data;
+  const targets = settings?.github?.targets?.join(', ') || settings?.githubOrg;
 
   return (
-    <div className="space-y-6">
-      {/* Page Header */}
+    <div className="@container animate-fadeIn min-w-0 space-y-5">
       <div>
-        <h1 className="text-2xl font-bold text-neutral-700">Settings</h1>
-        <p className="text-neutral-500 mt-1">Configure dashboard behavior and integrations</p>
+        <h1>Settings</h1>
+        <p className="mt-1 text-sm text-neutral-500">Manage GitHub scans, API access and server configuration.</p>
       </div>
 
-      {/* GitHub Integration */}
-      <div className="card">
-        <div className="px-6 py-4 border-b border-neutral-200">
-          <div className="flex items-center gap-3">
-            <GitBranch className="w-5 h-5 text-neutral-500" />
-            <h2 className="text-lg font-semibold text-neutral-700">GitHub Integration</h2>
-          </div>
-        </div>
-        <div className="p-6 space-y-6">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            <div>
-              <label className="block text-sm font-medium text-neutral-600 mb-1">
-                GitHub targets
-              </label>
-              <div className="flex items-center gap-2">
-                <span className="font-mono text-sm text-neutral-700 bg-neutral-100 px-3 py-2 rounded-hds-sm break-all">
-                  {githubTargetsDisplay}
-                </span>
-                <CheckCircle className="w-5 h-5 text-success-200 shrink-0" />
-              </div>
-              <p className="text-sm text-neutral-500 mt-1">
-                Set via{' '}
-                <code className="text-neutral-600">GITHUB_TARGETS</code> (comma-separated) or{' '}
-                <code className="text-neutral-600">GITHUB_ORG</code> for a single owner
-              </p>
-            </div>
-
-            <div>
-              <label className="block text-sm font-medium text-neutral-600 mb-1">
-                API Rate Limit
-              </label>
-              {githubStatus ? (
-                <div>
-                  <div className="flex items-center gap-3">
-                    <div className="flex-1 h-2 bg-neutral-200 rounded-full overflow-hidden">
-                      <div
-                        className={cn(
-                          'h-full rounded-full transition-all',
-                          githubStatus.percentUsed > 80 ? 'bg-critical-200' :
-                          githubStatus.percentUsed > 50 ? 'bg-warning-200' : 'bg-success-200'
-                        )}
-                        style={{ width: `${githubStatus.percentUsed}%` }}
-                      />
-                    </div>
-                    <span className="text-sm font-medium text-neutral-600">
-                      {githubStatus.rateLimit.remaining} / {githubStatus.rateLimit.limit}
-                    </span>
-                  </div>
-                  <p className="text-sm text-neutral-500 mt-1">
-                    Resets at {new Date(githubStatus.rateLimit.reset).toLocaleTimeString()}
+      {settingsQuery.isPending && (
+        <div role="status" className="card animate-pulse p-5 text-sm text-neutral-500">Loading settings...</div>
+      )}
+      {settingsQuery.isError && (
+        <LoadError onRetry={() => settingsQuery.refetch()}>
+          {settings ? 'Could not refresh settings. Showing the last saved values.' : 'Could not load settings.'}
+        </LoadError>
+      )}
+      {settings && (
+        <>
+          <GitHubIntegration targets={targets} lastScan={settings.lastFullScanAt} />
+          <Scheduler settings={settings} />
+        </>
+      )}
+      <ApiTokens />
+      {settings && (
+        <div className="grid grid-cols-1 gap-5 @min-[42rem]:grid-cols-2">
+          <Section title="System information" icon={Server}>
+            <dl className="space-y-4">
+              <div>
+                <dt className="font-medium text-neutral-600">Storage mode</dt>
+                <dd className="mt-2">
+                  <span className={settings.storageMode === 'database' ? 'badge-success' : 'badge-warning'}>
+                    {settings.storageMode === 'database' ? 'Database' : 'Memory'}
+                  </span>
+                  <p className="mt-2 text-neutral-500">
+                    {settings.storageMode === 'database'
+                      ? 'PostgreSQL keeps data across restarts.'
+                      : 'In-memory data is lost when the server restarts.'}
                   </p>
-                </div>
-              ) : (
-                <p className="text-neutral-500">Loading...</p>
-              )}
-            </div>
-          </div>
-
-          <div className="pt-4 border-t border-neutral-200">
-            <label className="block text-sm font-medium text-neutral-600 mb-1">
-              Last Full Scan
-            </label>
-            <div className="flex items-center justify-between">
-              <span className="text-neutral-700">
-                {settings?.lastFullScanAt
-                  ? formatDateTime(settings.lastFullScanAt)
-                  : 'Never'}
-              </span>
-              <button
-                type="button"
-                onClick={() => scanMutation.mutate()}
-                disabled={scanMutation.isPending || scan.isScanning}
-                className={cn(
-                  'flex items-center gap-2 relative overflow-hidden',
-                  scanMutation.isPending || scan.isScanning
-                    ? 'bg-neutral-200 text-neutral-400 cursor-not-allowed px-4 py-2 rounded-hds-lg font-medium'
-                    : 'btn-primary'
-                )}
-              >
-                {(scanMutation.isPending || scan.isScanning) && (
-                  <div className="absolute inset-0 bg-gradient-to-r from-transparent via-neutral-500/15 to-transparent animate-pulse" />
-                )}
-                <RefreshCw className={cn('w-4 h-4 relative z-10', (scanMutation.isPending || scan.isScanning) && 'animate-spin')} />
-                <span className="relative z-10">{(scanMutation.isPending || scan.isScanning) ? 'Scanning...' : 'Scan Now'}</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* System Information */}
-      <div className="card">
-        <div className="px-6 py-4 border-b border-neutral-200">
-          <div className="flex items-center gap-3">
-            <Server className="w-5 h-5 text-neutral-500" />
-            <h2 className="text-lg font-semibold text-neutral-700">System Information</h2>
-          </div>
-        </div>
-        <div className="p-6 space-y-6">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            {/* Storage Mode */}
-            <div>
-              <label className="block text-sm font-medium text-neutral-600 mb-1">
-                Storage Mode
-              </label>
-              <div className="flex items-center gap-2">
-                <Database className="w-4 h-4 text-neutral-500" />
-                <span className="font-mono text-sm text-neutral-700 bg-neutral-100 px-3 py-1.5 rounded-hds-sm">
-                  {settings?.storageMode || 'memory'}
-                </span>
-                {settings?.storageMode === 'database' ? (
-                  <CheckCircle className="w-4 h-4 text-success-200" />
-                ) : (
-                  <AlertCircle className="w-4 h-4 text-warning-200" />
-                )}
+                </dd>
               </div>
-              <p className="text-sm text-neutral-500 mt-1">
-                {settings?.storageMode === 'database' 
-                  ? 'Using PostgreSQL for persistent storage'
-                  : 'Using in-memory storage (data lost on restart)'}
-              </p>
-            </div>
-
-            {/* Redis Status */}
-            <div>
-              <label className="block text-sm font-medium text-neutral-600 mb-1">
-                Redis (Session Storage)
-              </label>
-              <div className="flex items-center gap-2">
-                <Database className="w-4 h-4 text-neutral-500" />
-                <span className={cn(
-                  'font-mono text-sm px-3 py-1.5 rounded-hds-sm',
-                  settings?.redis?.connected
-                    ? 'bg-success-50 text-success-300'
-                    : 'bg-neutral-100 text-neutral-600'
-                )}>
-                  {settings?.redis?.connected ? 'Connected' : 'Disabled'}
-                </span>
-                {settings?.redis?.connected ? (
-                  <CheckCircle className="w-4 h-4 text-success-200" />
-                ) : (
-                  <AlertCircle className="w-4 h-4 text-neutral-400" />
-                )}
-              </div>
-              <p className="text-sm text-neutral-500 mt-1">
-                {settings?.redis?.connected 
-                  ? 'Sessions persist across restarts • Horizontal scaling enabled'
-                  : settings?.redis?.mode === 'required'
-                    ? 'Redis required in production but not connected!'
-                    : 'Using memory sessions (optional in development)'}
-              </p>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Scheduler Settings */}
-      <div className="card">
-        <div className="px-6 py-4 border-b border-neutral-200">
-          <div className="flex items-center gap-3">
-            <Clock className="w-5 h-5 text-neutral-500" />
-            <h2 className="text-lg font-semibold text-neutral-700">Scheduler</h2>
-          </div>
-        </div>
-        <div className="p-6">
-          <div>
-            <label className="block text-sm font-medium text-neutral-600 mb-1">
-              Scan Interval
-            </label>
-            <div className="flex items-center gap-4">
-              <select
-                value={currentInterval}
-                onChange={(e) => setScanInterval(parseInt(e.target.value))}
-                className="input w-auto"
-              >
-                <option value={15}>Every 15 minutes</option>
-                <option value={30}>Every 30 minutes</option>
-                <option value={60}>Every hour</option>
-                <option value={120}>Every 2 hours</option>
-                <option value={360}>Every 6 hours</option>
-                <option value={720}>Every 12 hours</option>
-                <option value={1440}>Every 24 hours</option>
-              </select>
-              {scanInterval !== null && scanInterval !== settings?.scanIntervalMinutes && (
-                <button
-                  onClick={() => updateMutation.mutate({ scanIntervalMinutes: scanInterval })}
-                  disabled={updateMutation.isPending}
-                  className="btn-primary"
-                >
-                  {updateMutation.isPending ? 'Saving...' : 'Save'}
-                </button>
-              )}
-            </div>
-            <p className="text-sm text-neutral-500 mt-2">
-              How often the dashboard automatically scans for dependency updates
-            </p>
-          </div>
-
-          <div className="pt-6 border-t border-neutral-200">
-            <label htmlFor={maxScanLimitId} className="block text-sm font-medium text-neutral-600 mb-1">
-              Rate Limit Protection
-            </label>
-            <div className="flex items-center gap-4">
-              <select
-                id={maxScanLimitId}
-                value={maxScanLimit ?? settings?.maxScanLimit ?? 0}
-                onChange={(e) => setMaxScanLimit(parseInt(e.target.value, 10))}
-                className="input w-auto"
-              >
-                <option value={0}>Unlimited (scan all repos)</option>
-                <option value={5}>First 5 repositories</option>
-                <option value={10}>First 10 repositories</option>
-                <option value={20}>First 20 repositories</option>
-                <option value={50}>First 50 repositories</option>
-                <option value={100}>First 100 repositories</option>
-              </select>
-              {maxScanLimit !== null && maxScanLimit !== settings?.maxScanLimit && (
-                <button
-                  onClick={() => updateMutation.mutate({ maxScanLimit })}
-                  disabled={updateMutation.isPending}
-                  className="btn-primary"
-                >
-                  {updateMutation.isPending ? 'Saving...' : 'Save'}
-                </button>
-              )}
-            </div>
-            <p className="text-sm text-neutral-500 mt-2">
-              Limit the number of repositories scanned per full scan to avoid exceeding GitHub API rate limits
-            </p>
-          </div>
-        </div>
-      </div>
-
-      {/* API tokens */}
-      <div className="card">
-        <div className="px-6 py-4 border-b border-neutral-200">
-          <div className="flex items-center gap-3">
-            <Key className="w-5 h-5 text-neutral-500" />
-            <h2 className="text-lg font-semibold text-neutral-700">API tokens</h2>
-          </div>
-        </div>
-        <div className="p-6 space-y-4">
-          <p className="text-sm text-neutral-500">
-            Create a personal token for MCP clients and automation. The full token is shown only once.
-          </p>
-
-          {createdToken && (
-            <div className="rounded-hds-lg border border-warning-100 bg-warning-50 p-4 space-y-2">
-              <p className="text-sm font-medium text-warning-500">
-                Copy this token now. You will not see it again.
-              </p>
-              <div className="flex items-center gap-2">
-                <code className="flex-1 text-xs break-all bg-white px-3 py-2 rounded-hds-sm border border-warning-100">
-                  {createdToken}
-                </code>
-                <button
-                  type="button"
-                  onClick={async () => {
-                    await navigator.clipboard.writeText(createdToken);
-                    setCopyDone(true);
-                    setTimeout(() => setCopyDone(false), 2000);
-                  }}
-                  className="btn-primary inline-flex items-center gap-1"
-                >
-                  <Copy className="w-4 h-4" />
-                  {copyDone ? 'Copied' : 'Copy'}
-                </button>
-              </div>
-              <button
-                type="button"
-                className="text-xs text-warning-400 underline"
-                onClick={() => setCreatedToken(null)}
-              >
-                Dismiss
-              </button>
-            </div>
-          )}
-
-          <div className="flex flex-col sm:flex-row gap-3 sm:items-end">
-            <div className="flex-1">
-              <label className="block text-sm font-medium text-neutral-600 mb-1">Token name</label>
-              <input
-                type="text"
-                value={tokenName}
-                onChange={(e) => setTokenName(e.target.value)}
-                placeholder="e.g. Cursor MCP"
-                className="w-full px-3 py-2 rounded-hds-sm border border-neutral-200 text-sm"
-              />
-            </div>
-            <label className="flex items-center gap-2 text-sm text-neutral-600 pb-2">
-              <input
-                type="checkbox"
-                checked={tokenReadOnly}
-                onChange={(e) => setTokenReadOnly(e.target.checked)}
-              />
-              Read-only
-            </label>
-            <button
-              type="button"
-              disabled={!tokenName.trim() || createTokenMutation.isPending}
-              onClick={() => createTokenMutation.mutate()}
-              className="btn-primary disabled:opacity-50"
-            >
-              {createTokenMutation.isPending ? 'Creating…' : 'Create token'}
-            </button>
-          </div>
-
-          <div className="divide-y divide-neutral-200 border border-neutral-200 rounded-hds-lg">
-            {tokensLoading && <p className="p-4 text-sm text-neutral-500">Loading tokens…</p>}
-            {!tokensLoading && (tokensData?.data?.length ?? 0) === 0 && (
-              <p className="p-4 text-sm text-neutral-500">No API tokens yet.</p>
-            )}
-            {tokensData?.data?.map((token) => (
-              <div key={token.id} className="flex items-center justify-between gap-3 p-4">
-                <div>
-                  <p className="font-medium text-neutral-700">{token.name}</p>
-                  <p className="text-xs text-neutral-500 mt-1">
-                    {token.tokenPrefix}… · scopes: {token.scopes.join(', ')} · created{' '}
-                    {new Date(token.createdAt).toLocaleString()}
+              <div className="border-t border-neutral-300 pt-4">
+                <dt className="font-medium text-neutral-600">Redis session storage</dt>
+                <dd className="mt-2">
+                  <span className={settings.redis?.connected ? 'badge-success'
+                    : settings.redis?.mode === 'required' ? 'badge-danger' : 'badge-neutral'}>
+                    {settings.redis?.connected ? 'Connected' : settings.redis?.enabled ? 'Disconnected' : 'Disabled'}
+                  </span>
+                  <p className="mt-2 text-neutral-500">
+                    {settings.redis?.connected
+                      ? 'Sessions persist across restarts and support horizontal scaling.'
+                      : settings.redis?.mode === 'required'
+                        ? 'Redis is required in production but is not connected.'
+                        : 'Sessions are stored in memory. Redis is optional in development.'}
                   </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (confirm(`Revoke token "${token.name}"?`)) {
-                      revokeTokenMutation.mutate(token.id);
-                    }
-                  }}
-                  className="inline-flex items-center gap-1 px-3 py-1.5 text-sm rounded-hds-sm border border-danger-200 text-danger-500 hover:bg-danger-50"
-                >
-                  <Trash2 className="w-4 h-4" />
-                  Revoke
-                </button>
+                </dd>
               </div>
-            ))}
-          </div>
+            </dl>
+          </Section>
+          <Section title="Environment" icon={SettingsIcon}>
+            <p className="text-neutral-500">Set these variables on the server. See <code>.env.example</code> for details.</p>
+            <dl className="mt-4 space-y-4 [&_dt]:font-mono [&_dt]:text-xs [&_dt]:text-neutral-500 [&_dd]:mt-1 [&_dd]:text-neutral-700">
+              <div>
+                <dt>GITHUB_TOKEN</dt>
+                <dd>{settings.github?.rateLimit ? 'Configured (hidden)' : 'Not configured or unavailable'}</dd>
+              </div>
+              <div>
+                <dt>GITHUB_TARGETS / GITHUB_ORG</dt>
+                <dd>{targets || 'Not configured'}</dd>
+              </div>
+              <div>
+                <dt>AUTH_ENABLED</dt>
+                <dd>{(settings.auth?.enabled ?? true) ? 'true (OAuth required for API access)' : 'false (anonymous / local mode)'}</dd>
+              </div>
+            </dl>
+          </Section>
         </div>
-      </div>
-
-      {/* Environment Info */}
-      <div className="card">
-        <div className="px-6 py-4 border-b border-neutral-200">
-          <div className="flex items-center gap-3">
-            <SettingsIcon className="w-5 h-5 text-neutral-500" />
-            <h2 className="text-lg font-semibold text-neutral-700">Environment</h2>
-          </div>
-        </div>
-        <div className="p-6">
-          <div className="rounded-hds-xl p-4 flex items-start gap-3 bg-warning-50 border border-warning-100">
-            <AlertCircle className="w-5 h-5 text-warning-300 flex-shrink-0 mt-0.5" />
-            <div>
-              <p className="text-sm font-medium text-warning-500">
-                Configuration via Environment Variables
-              </p>
-              <p className="text-sm text-warning-400 mt-1">
-                Some settings like GitHub token and scan targets are configured via environment
-                variables for security. See the .env.example file for available options.
-              </p>
-            </div>
-          </div>
-
-          <div className="mt-6 grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="p-4 bg-neutral-50 rounded-hds-lg">
-              <p className="text-sm font-medium text-neutral-500">GITHUB_TOKEN</p>
-              <p className="text-sm text-neutral-700 mt-1">
-                {settings?.github?.rateLimit ? '••••••••••••••••' : 'Not configured'}
-              </p>
-            </div>
-            <div className="p-4 bg-neutral-50 rounded-hds-lg">
-              <p className="text-sm font-medium text-neutral-500">GITHUB_TARGETS / GITHUB_ORG</p>
-              <p className="text-sm text-neutral-700 mt-1 break-all">
-                {settings?.github?.targets?.join(', ') || settings?.githubOrg || 'Not configured'}
-              </p>
-            </div>
-            <div className="p-4 bg-neutral-50 rounded-hds-lg">
-              <p className="text-sm font-medium text-neutral-500">AUTH_ENABLED</p>
-              <p className="text-sm text-neutral-700 mt-1">
-                {settings?.auth?.enabled ?? true
-                  ? 'true (OAuth required for API access)'
-                  : 'false (anonymous / local mode)'}
-              </p>
-            </div>
-          </div>
-        </div>
-      </div>
+      )}
     </div>
   );
 }
 
-function SettingsSkeleton() {
+function Section({ title, icon: Icon, children }: { title: string; icon: LucideIcon; children: ReactNode }) {
+  const titleId = useId();
   return (
-    <div className="space-y-6 animate-pulse">
-      <div className="h-8 bg-neutral-200 rounded w-48" />
-      <div className="card h-64" />
-      <div className="card h-48" />
-      <div className="card h-48" />
+    <section aria-labelledby={titleId} className="card">
+      <h2 id={titleId} className="flex items-center gap-3 border-b border-neutral-300 px-4 py-4 @min-[36rem]:px-6">
+        <Icon aria-hidden="true" className="size-5 shrink-0 text-action-200" />
+        {title}
+      </h2>
+      <div className="p-4 text-sm @min-[36rem]:p-6">{children}</div>
+    </section>
+  );
+}
+
+function LoadError({ children, onRetry }: { children: ReactNode; onRetry: () => void }) {
+  return (
+    <div role="alert" className="flex flex-wrap items-center gap-x-3 rounded-hds-md bg-critical-50 px-3 py-2 text-sm text-critical-200">
+      <span className="min-w-0 flex-auto">{children}</span>
+      <button type="button" className="btn-ghost text-critical-200 hover:bg-critical-100" onClick={onRetry}>
+        Retry
+      </button>
+    </div>
+  );
+}
+
+function GitHubIntegration({ targets, lastScan }: { targets?: string; lastScan: string | null }) {
+  const { scan, organizationScan: scanMutation } = useScan();
+  const scanning = scanMutation.isPending || scan.isScanning;
+  const status = useQuery({
+    queryKey: ['dashboard', 'github-status'],
+    queryFn: dashboardApi.getGitHubStatus,
+    refetchInterval: 60000,
+  });
+  const { rateLimit, percentUsed } = status.data ?? {};
+  const used = Math.max(0, Math.min(100, percentUsed ?? 0));
+
+  return (
+    <Section title="GitHub integration" icon={GitBranch}>
+      <dl className="grid grid-cols-1 gap-5 @min-[36rem]:grid-cols-2 @min-[36rem]:gap-8">
+        <div>
+          <dt className="font-medium">GitHub targets</dt>
+          <dd className="mt-2">
+            {targets ? (
+              <span className="block font-mono text-neutral-700">{targets}</span>
+            ) : (
+              <span className="badge-warning">Not configured</span>
+            )}
+            <p className="mt-2 text-neutral-500">
+              Set <code>GITHUB_TARGETS</code> to a comma-separated list or <code>GITHUB_ORG</code> to a single owner.
+            </p>
+          </dd>
+        </div>
+        <div>
+          <dt className="font-medium">API rate limit</dt>
+          <dd className="mt-2 space-y-2">
+            {status.isPending && <p role="status" className="text-neutral-500">Loading rate limit...</p>}
+            {status.isError && (
+              <LoadError onRetry={() => status.refetch()}>Could not load the GitHub rate limit.</LoadError>
+            )}
+            {rateLimit && !status.isError && (
+              <>
+                <div className="flex flex-wrap justify-between gap-x-3 text-neutral-700">
+                  <span>{rateLimit.remaining.toLocaleString()} / {rateLimit.limit.toLocaleString()} remaining</span>
+                  <span className="text-neutral-500">{used}% used</span>
+                </div>
+                <div aria-hidden="true" className="h-2 overflow-hidden rounded-full bg-neutral-300">
+                  <div
+                    className={cn('h-full origin-left rounded-full transition-transform',
+                      used > 80 ? 'bg-critical-200' : used > 50 ? 'bg-warning-200' : 'bg-success-200')}
+                    style={{ transform: `scaleX(${used / 100})` }}
+                  />
+                </div>
+                <p className="text-neutral-500">Resets at {new Date(rateLimit.reset).toLocaleTimeString()}</p>
+              </>
+            )}
+          </dd>
+        </div>
+      </dl>
+      <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-neutral-300 pt-4">
+        <div>
+          <p className="text-neutral-500">Last full scan</p>
+          <p className="mt-1 font-medium text-neutral-700">{formatDateTime(lastScan)}</p>
+        </div>
+        <button type="button" className="btn-primary" disabled={scanning} onClick={() => scanMutation.mutate()}>
+          <RefreshCw aria-hidden="true" className={cn('size-4', scanning && 'animate-spin')} />
+          {scanning ? 'Scanning...' : 'Scan now'}
+        </button>
+      </div>
+    </Section>
+  );
+}
+
+type ScheduleDraft = Parameters<typeof settingsApi.update>[0];
+
+const schedulerFields: {
+  key: keyof ScheduleDraft;
+  label: string;
+  description: string;
+  options: { value: string; label: string }[];
+}[] = [
+  {
+    key: 'scanIntervalMinutes',
+    label: 'Scan interval',
+    description: 'How often to check for dependency updates.',
+    options: [
+      { value: '15', label: 'Every 15 minutes' },
+      { value: '30', label: 'Every 30 minutes' },
+      { value: '60', label: 'Every hour' },
+      { value: '120', label: 'Every 2 hours' },
+      { value: '360', label: 'Every 6 hours' },
+      { value: '720', label: 'Every 12 hours' },
+      { value: '1440', label: 'Every 24 hours' },
+    ],
+  },
+  {
+    key: 'maxScanLimit',
+    label: 'Rate limit protection',
+    description: 'Limit repositories per full scan to reduce GitHub API usage.',
+    options: [
+      { value: '0', label: 'All repositories' },
+      { value: '5', label: 'First 5 repositories' },
+      { value: '10', label: 'First 10 repositories' },
+      { value: '20', label: 'First 20 repositories' },
+      { value: '50', label: 'First 50 repositories' },
+      { value: '100', label: 'First 100 repositories' },
+    ],
+  },
+];
+
+function Scheduler({ settings }: { settings: AppSettings }) {
+  const queryClient = useQueryClient();
+  const [draft, setDraft] = useState<ScheduleDraft>({});
+  const update = useMutation({
+    mutationFn: ({ key, value }: { key: keyof ScheduleDraft; value: number }) =>
+      settingsApi.update({ [key]: value }),
+    onSuccess: (saved, { key }) => {
+      queryClient.setQueryData(['settings'], saved);
+      queryClient.invalidateQueries({ queryKey: ['settings'] });
+      setDraft(current => ({ ...current, [key]: undefined }));
+    },
+  });
+
+  return (
+    <Section title="Scheduler" icon={Clock}>
+      <div className="grid grid-cols-1 gap-5 @min-[42rem]:grid-cols-2 @min-[42rem]:gap-8">
+        {schedulerFields.map(({ key, label, description, options }) => {
+          const saved = settings[key] ?? (key === 'scanIntervalMinutes' ? 60 : 0);
+          const value = draft[key] ?? saved;
+          const isCurrent = update.variables?.key === key;
+          const saving = isCurrent && update.isPending;
+          return (
+            <div key={key}>
+              <p className="mb-2 font-medium">{label}</p>
+              <div className="flex items-start gap-2">
+                <Select
+                  className="flex-1"
+                  label={label}
+                  options={options}
+                  value={String(value)}
+                  placeholder={key === 'scanIntervalMinutes' ? `Every ${value} minutes` : `First ${value} repositories`}
+                  disabled={saving}
+                  onChange={next => {
+                    if (isCurrent && !update.isPending) update.reset();
+                    setDraft(current => ({ ...current, [key]: Number(next) === saved ? undefined : Number(next) }));
+                  }}
+                />
+                <button
+                  type="button"
+                  className="btn-primary shrink-0"
+                  aria-label={`Save ${label.toLowerCase()}`}
+                  disabled={value === saved || update.isPending}
+                  onClick={() => update.mutate({ key, value })}
+                >
+                  {saving ? 'Saving...' : 'Save'}
+                </button>
+              </div>
+              <p className="mt-2 text-neutral-500">{description}</p>
+              {isCurrent && update.isError && (
+                <p role="alert" className="mt-2 text-critical-200">Could not save {label.toLowerCase()}. Try again.</p>
+              )}
+              {isCurrent && update.isSuccess && (
+                <p role="status" className="mt-2 text-success-200">{label} saved.</p>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </Section>
+  );
+}
+
+function ApiTokens() {
+  const queryClient = useQueryClient();
+  const nameId = useId();
+  const listHeading = useRef<HTMLHeadingElement>(null);
+  const [name, setName] = useState('');
+  const [readOnly, setReadOnly] = useState(false);
+  const [created, setCreated] = useState<{ id: string; token: string } | null>(null);
+  const [confirm, setConfirm] = useState<{ id: string; name: string; trigger: HTMLButtonElement } | null>(null);
+  const tokens = useQuery({ queryKey: ['api-tokens'], queryFn: tokensApi.list });
+  const create = useMutation({
+    mutationFn: () => tokensApi.create(name.trim(), readOnly ? ['read'] : ['read', 'write']),
+    onSuccess: ({ id, token }) => {
+      setCreated({ id, token });
+      setName('');
+      setReadOnly(false);
+      queryClient.invalidateQueries({ queryKey: ['api-tokens'] });
+    },
+  });
+  const revoke = useMutation({
+    mutationFn: tokensApi.revoke,
+    onSuccess: (_, id) => {
+      setCreated(current => current?.id === id ? null : current);
+      queryClient.invalidateQueries({ queryKey: ['api-tokens'] });
+    },
+  });
+
+  return (
+    <Section title="API tokens" icon={Key}>
+      <p className="text-neutral-500">Create a personal token for MCP clients and automation. The full token is shown only once.</p>
+      <form
+        className="mt-4 flex flex-wrap items-end gap-3"
+        onSubmit={event => {
+          event.preventDefault();
+          if (name.trim() && !create.isPending) create.mutate();
+        }}
+      >
+        <div className="min-w-0 flex-[1_1_14rem]">
+          <label htmlFor={nameId} className="mb-2 block font-medium">Token name</label>
+          <input
+            id={nameId}
+            type="text"
+            required
+            maxLength={120}
+            autoComplete="off"
+            value={name}
+            disabled={create.isPending}
+            onChange={event => setName(event.target.value)}
+            placeholder="e.g. Release automation"
+            className="input"
+          />
+        </div>
+        <label className="flex min-h-11 cursor-pointer items-center gap-2 font-medium">
+          <input
+            type="checkbox"
+            checked={readOnly}
+            disabled={create.isPending}
+            onChange={event => setReadOnly(event.target.checked)}
+          />
+          Read-only
+        </label>
+        <button type="submit" className="btn-primary" disabled={!name.trim() || create.isPending}>
+          {create.isPending ? 'Creating...' : 'Create token'}
+        </button>
+      </form>
+      {create.isError && <p role="alert" className="mt-3 text-critical-200">Could not create the token. Try again.</p>}
+      {created && <CreatedToken key={created.id} token={created.token} onDismiss={() => setCreated(null)} />}
+
+      <h3 ref={listHeading} tabIndex={-1} className="mt-6 border-t border-neutral-300 pt-4 text-base">Active tokens</h3>
+      {tokens.isPending && <p role="status" className="mt-3 text-neutral-500">Loading tokens...</p>}
+      {tokens.isError && <LoadError onRetry={() => tokens.refetch()}>Could not load API tokens.</LoadError>}
+      {tokens.isSuccess && !tokens.data.data.length && <p className="mt-2 text-neutral-500">No API tokens yet.</p>}
+      {revoke.isError && <p role="alert" className="mt-2 text-critical-200">Could not revoke the token. Try again.</p>}
+      {revoke.isSuccess && <p role="status" className="mt-2 text-success-200">Token revoked.</p>}
+      <ul className="divide-y divide-neutral-300">
+        {tokens.data?.data.map(token => (
+          <li key={token.id} className="flex flex-wrap items-center justify-between gap-3 py-4 last:pb-0">
+            <div className="min-w-0 flex-[1_1_16rem]">
+              <p className="font-medium text-neutral-700">{token.name}</p>
+              <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-neutral-500">
+                <code>{token.tokenPrefix}...</code>
+                <span>Scopes: {token.scopes.join(', ')}</span>
+                <span>Created {formatDateTime(token.createdAt)}</span>
+              </div>
+            </div>
+            <button
+              type="button"
+              aria-label={`Revoke ${token.name}`}
+              aria-haspopup="dialog"
+              aria-disabled={revoke.isPending}
+              className="btn border border-critical-200/60 text-critical-200 hover:bg-critical-50 aria-disabled:opacity-60"
+              onClick={event => {
+                if (revoke.isPending) return;
+                event.currentTarget.focus({ preventScroll: true });
+                setConfirm({ id: token.id, name: token.name, trigger: event.currentTarget });
+              }}
+            >
+              <Trash2 aria-hidden="true" className="size-4" />
+              {revoke.isPending && revoke.variables === token.id ? 'Revoking...' : 'Revoke'}
+            </button>
+          </li>
+        ))}
+      </ul>
+      {confirm && (
+        <RevokeTokenDialog
+          name={confirm.name}
+          onCancel={() => setConfirm(null)}
+          onConfirm={() => {
+            setConfirm(null);
+            revoke.mutate(confirm.id, {
+              onSuccess: () => {
+                if (document.activeElement === confirm.trigger) listHeading.current?.focus();
+              },
+            });
+          }}
+        />
+      )}
+    </Section>
+  );
+}
+
+function CreatedToken({ token, onDismiss }: { token: string; onDismiss: () => void }) {
+  const [copy, setCopy] = useState<'idle' | 'copied' | 'failed'>('idle');
+  return (
+    <div className="mt-4 space-y-3 rounded-hds-lg border border-warning-200/50 bg-warning-50 p-4">
+      <p role="status" className="flex items-start gap-2 font-medium text-warning-200">
+        <AlertCircle aria-hidden="true" className="size-5 shrink-0" />
+        Copy this token now. You will not see it again.
+      </p>
+      <code className="block select-all break-all rounded-hds-md bg-neutral-50 p-3 text-neutral-700">{token}</code>
+      <div className="flex flex-wrap gap-2">
+        <button
+          type="button"
+          className="btn-primary"
+          onClick={async () => {
+            try {
+              await navigator.clipboard.writeText(token);
+              setCopy('copied');
+            } catch {
+              setCopy('failed');
+            }
+          }}
+        >
+          {copy === 'copied' ? <Check aria-hidden="true" className="size-4" /> : <Copy aria-hidden="true" className="size-4" />}
+          <span aria-live="polite">{copy === 'copied' ? 'Copied' : 'Copy'}</span>
+        </button>
+        <button type="button" className="btn-secondary" onClick={onDismiss}>Dismiss</button>
+      </div>
+      {copy === 'failed' && <p role="alert" className="text-warning-200">Could not copy automatically. Select and copy the token manually.</p>}
     </div>
   );
 }

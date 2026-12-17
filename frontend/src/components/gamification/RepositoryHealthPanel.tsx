@@ -10,10 +10,7 @@ import { Award, HelpCircle, LineChart, Sparkles } from 'lucide-react';
 import type { RepositoryGamification } from '../../types';
 import { cn } from '../../lib/utils';
 
-const RADAR_COLORS = {
-  fill: 'rgba(34, 211, 238, 0.35)',
-  stroke: '#22d3ee',
-};
+const radarAccent = 'var(--color-action-200)';
 
 type RepositoryHealthPanelProps = {
   gamification: RepositoryGamification;
@@ -46,10 +43,9 @@ export function RepositoryHealthPanel({ gamification, rankHidden }: RepositoryHe
   return (
     <div
       id="repo-health"
-      className="card relative overflow-hidden scroll-mt-20"
+      className="card"
     >
-      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_90%_50%_at_0%_0%,rgba(34,211,238,0.07),transparent)]" />
-      <div className="relative border-b border-neutral-200 bg-gradient-to-r from-action-50/80 via-neutral-100 to-amber-950/30 px-6 py-4">
+      <div className="border-b border-neutral-200 p-4 sm:p-5">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-2">
             <div className="rounded-hds-lg bg-neutral-200 p-2 shadow-sm ring-1 ring-neutral-300">
@@ -58,7 +54,7 @@ export function RepositoryHealthPanel({ gamification, rankHidden }: RepositoryHe
             <div>
               <h2 className="text-lg font-semibold text-neutral-700">Dependency health score</h2>
               <p className="text-sm text-neutral-500">
-                Version {g.scoreVersion} — same model as the dashboard leaderboard
+                Version {g.scoreVersion}, same model as the dashboard leaderboard
               </p>
             </div>
           </div>
@@ -66,9 +62,9 @@ export function RepositoryHealthPanel({ gamification, rankHidden }: RepositoryHe
             <div
               className={cn(
                 'flex h-16 w-16 flex-col items-center justify-center rounded-2xl text-center shadow-inner ring-2 ring-neutral-200',
-                g.finalScore >= 80 && 'bg-gradient-to-br from-emerald-950 to-emerald-900/60',
-                g.finalScore >= 50 && g.finalScore < 80 && 'bg-gradient-to-br from-amber-950 to-amber-900/50',
-                g.finalScore < 50 && 'bg-gradient-to-br from-rose-950 to-rose-900/50',
+                g.finalScore >= 80 && 'bg-success-50',
+                g.finalScore >= 50 && g.finalScore < 80 && 'bg-warning-50',
+                g.finalScore < 50 && 'bg-critical-50',
               )}
             >
               <span className="text-2xl font-bold tabular-nums text-neutral-700">{g.finalScore}</span>
@@ -93,40 +89,41 @@ export function RepositoryHealthPanel({ gamification, rankHidden }: RepositoryHe
         </div>
       </div>
 
-      <div className="relative grid gap-8 p-6 lg:grid-cols-2 lg:gap-10">
+      <div className="grid grid-cols-1 gap-8 p-4 sm:p-5 lg:grid-cols-2">
         <div>
           <div className="mb-2 flex items-center gap-2">
             <Sparkles className="h-4 w-4 text-action-200" />
             <h3 className="text-sm font-semibold uppercase tracking-wide text-neutral-600">
-              Score shape (radar)
+              Health indicators
             </h3>
           </div>
           <p className="mb-4 text-sm text-neutral-500">
-            Three axes at 0–100: how each lever contributes to the story (not three additive chunks of
-            the final number — see calculation below).
+            Each indicator ranges from 0 to 100. The final score uses the calculation below.
           </p>
-          <div className="h-[280px] w-full min-w-0">
+          <div className="h-56 w-full min-w-0">
             <ResponsiveContainer width="100%" height="100%">
               <RadarChart
                 cx="50%"
                 cy="50%"
-                outerRadius="78%"
+                outerRadius="72%"
                 data={radarRows}
               >
-                <PolarGrid stroke="#27272a" />
+                <PolarGrid stroke="var(--color-control)" />
                 <PolarAngleAxis
                   dataKey="axis"
-                  tick={{ fill: '#a1a1aa', fontSize: 11 }}
+                  tickFormatter={label => String(label).split(' ')[0]}
+                  tick={{ fill: 'var(--color-neutral-500)', fontSize: 11 }}
                 />
-                <PolarRadiusAxis angle={90} domain={[0, 100]} tick={{ fill: '#71717a', fontSize: 10 }} />
+                <PolarRadiusAxis angle={90} domain={[0, 100]} tick={false} axisLine={false} />
                 <Radar
                   name="Health"
                   dataKey="value"
-                  stroke={RADAR_COLORS.stroke}
-                  fill={RADAR_COLORS.fill}
-                  fillOpacity={0.55}
+                  stroke={radarAccent}
+                  fill={radarAccent}
+                  fillOpacity={0.2}
+                  isAnimationActive={false}
                   strokeWidth={2}
-                  dot={{ r: 3, fill: RADAR_COLORS.stroke }}
+                  dot={{ r: 3, fill: radarAccent }}
                 />
               </RadarChart>
             </ResponsiveContainer>
@@ -135,7 +132,7 @@ export function RepositoryHealthPanel({ gamification, rankHidden }: RepositoryHe
             {radarRows.map((row) => (
               <li key={row.axis}>
                 <span className="font-medium text-neutral-600">{row.axis}</span>
-                <span className="text-neutral-400"> — {row.detail}</span>
+                <span className="text-neutral-400">: {row.detail}</span>
                 <span className="tabular-nums text-neutral-700"> → {row.value}</span>
               </li>
             ))}
@@ -154,7 +151,7 @@ export function RepositoryHealthPanel({ gamification, rankHidden }: RepositoryHe
               <span className="font-medium text-neutral-700">Outdated ratio</span>
               <span className="text-neutral-500">
                 {' '}
-                — {g.inputs.outdatedDependencies} outdated / {g.inputs.totalDependencies} tracked deps →
+                {g.inputs.outdatedDependencies} outdated / {g.inputs.totalDependencies} tracked deps →
                 ratio {ratioPct}%. First term:{' '}
                 <code className="rounded bg-neutral-100 px-1 font-mono text-xs">
                   100 − ratio × 70 = {g.formula.baseFromOutdatedRatio.toFixed(1)}
@@ -165,7 +162,7 @@ export function RepositoryHealthPanel({ gamification, rankHidden }: RepositoryHe
               <span className="font-medium text-neutral-700">Major semver drift</span>
               <span className="text-neutral-500">
                 {' '}
-                — {g.inputs.majorOutdatedCount} major outdated deps. Penalty:{' '}
+                {g.inputs.majorOutdatedCount} major outdated deps. Penalty:{' '}
                 <code className="rounded bg-neutral-100 px-1 font-mono text-xs">
                   min(20, majors × 2) = {g.formula.majorPenalty.toFixed(1)}
                 </code>
@@ -179,7 +176,7 @@ export function RepositoryHealthPanel({ gamification, rankHidden }: RepositoryHe
               <span className="font-medium text-neutral-700">Renovate PR remediation</span>
               <span className="text-neutral-500">
                 {' '}
-                — {g.inputs.openRenovatePRs} open Renovate PRs. Bonus:{' '}
+                {g.inputs.openRenovatePRs} open Renovate PRs. Bonus:{' '}
                 <code className="rounded bg-neutral-100 px-1 font-mono text-xs">
                   min(10, PRs × 2) = {g.formula.prRemediationBonus.toFixed(1)}
                 </code>
@@ -193,14 +190,13 @@ export function RepositoryHealthPanel({ gamification, rankHidden }: RepositoryHe
               <span className="font-medium text-neutral-700">Final</span>
               <span className="text-neutral-500">
                 {' '}
-                — clamp to 0–100 and round →{' '}
+                clamp to 0-100 and round →{' '}
                 <strong className="text-neutral-700">{g.finalScore}</strong>.
               </span>
             </li>
           </ol>
           <p className="mt-4 rounded-hds-lg bg-neutral-50 px-3 py-2 text-xs text-neutral-500">
-            Open PRs reward active remediation; they are not a substitute for dependency hygiene. Per-repo
-            scan history is not stored in this MVP.
+            Open PRs reward active remediation; they are not a substitute for dependency hygiene.
           </p>
         </div>
       </div>

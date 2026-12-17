@@ -102,6 +102,7 @@ export const dashboardApi = {
         timestamp: string;
         totalDependencies: number;
         outdatedDependencies: number;
+        openPRs: number;
         newUpdates: number;
         scans: number;
       }>;
